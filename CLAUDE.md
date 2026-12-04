@@ -800,7 +800,7 @@ Mac:
 
 | | MinIO (retiring) | Garage |
 |---|---|---|
-| S3 port on the host | `9000` (all interfaces) | `9002` until cutover, then `9000` (LoadBalancer; the chart's web port `3902` is bound too, unused) |
+| S3 port on the host | `9000` (all interfaces) | `9002`, kept after cutover (LoadBalancer; the chart's web port `3902` is bound too, unused) |
 | Region clients must send | `minio` (ignored) | `garage` (required) |
 | Credentials | k8s secret `homelab-minio` | `terraform output garage_access_key` / `-raw garage_secret_key` |
 | Admin API, `/metrics` | console `:9001` | in the pod only (the chart does not expose `:3903`) |
@@ -851,12 +851,17 @@ Mac:
    contents: Velero and offen upload multipart, whose ETags are not MD5, so a plain `check`
    would compare sizes only.
    A bucket that `lsd` lists and `buckets` does not: add it to `buckets`, apply, then copy it.
-3. **PR 2** points every client at Garage and moves it to `:9000` (MinIO's LoadBalancer must
-   release `:9000` in the same apply, before Garage's service claims it): the Mac's
-   docker-volume-backup, `minio-t7-sync` and `backup-monitor` (`mc` replaced by rclone), and the
-   Pi's Velero and docker-volume-backup in `rainforest-iot` (new key in its tfvars, region
-   `garage`). Re-run the step 2 copy right before, to pick up the night's backups.
-4. **Verify:** one Velero backup, one Mac and Pi docker-volume-backup, then the T7 sync, and
+3. **Test the clients that cannot set much** before switching any of them: one manual offen
+   docker-volume-backup run against `:9002` (offen has no region setting, and Garage requires
+   `garage`), and a Velero BackupStorageLocation with `region: garage` and `s3ForcePathStyle`
+   (try without `checksumAlgorithm: ""` first; the AWS plugin lists it for Ceph and B2, not Garage).
+4. **PR 2** points every client at Garage, which **stays on `:9002`** (every client changes key and
+   region anyway, so moving ports buys nothing and would race MinIO's LoadBalancer for `:9000`):
+   the Mac's docker-volume-backup, `minio-t7-sync` and `backup-monitor` (`mc` replaced by
+   `rclone sync`, keeping the empty-source guard, with `--max-delete`), and the Pi's Velero (BSL
+   and VSL region `garage`) and docker-volume-backup in `rainforest-iot` (new key in its tfvars).
+   Re-run the step 2 sync right before, to pick up the night's backups.
+5. **Verify:** one Velero backup, one Mac and Pi docker-volume-backup, then the T7 sync, and
    `backup-monitor` passes. MinIO is stopped, not deleted, for a week, then removed.
 
 ## Whisper Speech-to-Text Service
