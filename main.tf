@@ -199,6 +199,18 @@ module "minio" {
   use_external_storage = true # Enable external storage on Samsung T7
 }
 
+# Garage replaces MinIO (stage 1 of the Mac mini migration). It runs alongside MinIO on :9002
+# until the buckets are copied and every client is switched; then it takes over :9000 and the
+# minio module goes. Data and metadata live on the T7, outside the Docker Desktop VM.
+module "garage" {
+  source = "./modules/garage"
+
+  project_name = var.project_name
+  environment  = var.environment
+  docker_host  = var.docker_host
+  storage_path = "${var.external_storage_path}/garage"
+}
+
 # OpenSpeedTest moved to Raspberry Pi (external hosting)
 # Module kept in /modules for reference if needed
 

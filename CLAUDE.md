@@ -21,11 +21,10 @@ Each service is organized as a Terraform module in `modules/`:
 - `cloudflare-tunnel/`: Cloudflare Tunnel for secure external access with SSL certificates
 - `postgresql/`: Database service for applications that need persistent storage
 - `volume-management/`: Docker volume management for persistent storage
-- Application modules: `calibre-web/`, `flowise/`, `n8n/`, `open-webui/`, `homepage/`, `whisper/`
+- Application modules: `n8n/`, `open-webui/`, `whisper/`, `personal-calibre/`, `personal-notebook/`, `personal-memories/`, `library-hall/`, `rss-manager/`, `pomodoro/`
 - AI/ML services: `whisper/` (Speech-to-Text API using faster-whisper)
-- External services: `openspeedtest/` (moved to Raspberry Pi)
+- Object storage: `garage/` (S3 for the backups, data on the T7), replacing `minio/` (being retired, see "Object storage: MinIO to Garage")
 - Windows PC: `windows-alloy/` (native Grafana Alloy), `windows-gpu-services/` (ComfyUI, Ollama, GPU Whisper), both installed over SSH
-- Legacy modules: `traefik/` (removed - replaced by pure Cloudflare Tunnel), `coredns/` (DNS - replaced by Cloudflare), `nfs-persistence/` (storage)
 
 ### Standardized Module Structure
 All modules follow a consistent structure:
@@ -124,13 +123,13 @@ nslookup homepage.yourdomain.com 8.8.8.8
 docker volume ls --filter label=project=homelab
 
 # Inspect a specific volume
-docker volume inspect homelab-calibre-web-config
+docker volume inspect homelab-personal-calibre-app-data
 
 # Backup a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar czf /backup/calibre-config-backup.tar.gz -C /data .
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar czf /backup/calibre-backup.tar.gz -C /data .
 
 # Restore a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-config-backup.tar.gz -C /data
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-backup.tar.gz -C /data
 ```
 
 ### Service Access
@@ -141,7 +140,7 @@ Services are available at (using `rainforest.tools` domain):
 - `https://open-webui.yourdomain.com` - Open WebUI AI interface
 - `https://flowise.yourdomain.com` - Flowise AI workflows
 - `https://n8n.yourdomain.com` - n8n automation platform
-- `https://calibre-web.yourdomain.com` - Calibre Web ebook server
+- `https://library.yourdomain.com` - Library (calibre, notebooks, reading room)
 - `https://whisper.yourdomain.com` - Whisper STT (Speech-to-Text) API
 - `https://docker-mcp.yourdomain.com` - Docker MCP Gateway (managed gateway via launchd, host port 3101)
 
@@ -783,6 +782,61 @@ header passes through, which n8n needs (`MCP-Protocol-Version`, `Mcp-Method`, `M
   workflows"). Narrow "Allowed callback URLs" from All while you are there.
 - The older catalog `n8n` server in the Docker MCP gateway (n8n-mcp 2.22.17) still reads
   workflows but cannot create them (a Zod 4 bug); prefer this one for building.
+
+## Object storage: MinIO to Garage
+
+Community MinIO and `minio/mc` are no longer maintained, so the backup buckets move to Garage
+(`modules/garage`, `dxflrs/garage`, single node). It is a Docker container, not a Helm release,
+and keeps its metadata (SQLite) and blocks on the T7 under `homelab-data/garage/`, so a Docker
+Desktop reset or a switch to the Docker VMM engine does not touch it. MinIO's data sits on a PVC
+inside the VM, which is why it goes first.
+
+| | MinIO (retiring) | Garage |
+|---|---|---|
+| S3 port on the host | `9000` (all interfaces) | `9002` until cutover, then `9000` |
+| Region clients must send | `minio` (ignored) | `garage` (required) |
+| Credentials | k8s secret `homelab-minio` | `terraform output garage_access_key` / `-raw garage_secret_key` |
+| Admin API, `/metrics` | console `:9001` | `127.0.0.1:3903` (loopback only) |
+
+- **Keys:** one shared key, `GK` + 24 hex, imported by the `bootstrap` null_resource, which also
+  creates every bucket in `module.garage`'s `buckets` and grants the key read/write. It re-runs
+  when the container is replaced, so a rebuilt Garage gets its buckets back (the 2026-07 MinIO
+  outage was buckets lost on reinstall). Garage cannot take MinIO's `admin` key: clients switch
+  credentials at cutover, not only the endpoint.
+- **CLI:** the image has no shell. `docker exec homelab-garage /garage status`, `bucket list`,
+  `bucket info <b>`.
+- **Clients:** always path-style and region `garage`. rclone: `provider = Other`,
+  `force_path_style = true`.
+
+### Cutover (stage 1 of the Mac mini migration)
+
+1. **Apply PR 1** (this module, alongside MinIO). `docker exec homelab-garage /garage bucket list`
+   shows the buckets.
+2. **Copy** every MinIO bucket with rclone and check it (MinIO stays live, nothing is deleted):
+   ```bash
+   RU=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootUser}' | base64 -d)
+   RP=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootPassword}' | base64 -d)
+   GK=$(terraform output -raw garage_access_key); GS=$(terraform output -raw garage_secret_key)
+   rc() { docker run --rm \
+     -e RCLONE_CONFIG_M_TYPE=s3 -e RCLONE_CONFIG_M_PROVIDER=Minio \
+     -e RCLONE_CONFIG_M_ENDPOINT=http://host.docker.internal:9000 \
+     -e RCLONE_CONFIG_M_ACCESS_KEY_ID="$RU" -e RCLONE_CONFIG_M_SECRET_ACCESS_KEY="$RP" \
+     -e RCLONE_CONFIG_G_TYPE=s3 -e RCLONE_CONFIG_G_PROVIDER=Other -e RCLONE_CONFIG_G_REGION=garage \
+     -e RCLONE_CONFIG_G_FORCE_PATH_STYLE=true -e RCLONE_CONFIG_G_ENDPOINT=http://host.docker.internal:9002 \
+     -e RCLONE_CONFIG_G_ACCESS_KEY_ID="$GK" -e RCLONE_CONFIG_G_SECRET_ACCESS_KEY="$GS" \
+     rclone/rclone:1 "$@"; }
+   rc lsd m:                      # every bucket here must be in module.garage's buckets
+   for b in default velero pi5-docker-backup mac-docker-backup; do
+     rc copy m:$b g:$b && rc check m:$b g:$b
+   done
+   ```
+   A bucket that `lsd` lists and `buckets` does not: add it to `buckets`, apply, then copy it.
+3. **PR 2** points every client at Garage and moves it to `:9000`: the Mac's
+   docker-volume-backup, `minio-t7-sync` and `backup-monitor` (`mc` replaced by rclone), and the
+   Pi's Velero and docker-volume-backup in `rainforest-iot` (new key in its tfvars, region
+   `garage`). Re-run the step 2 copy right before, to pick up the night's backups.
+4. **Verify:** one Velero backup, one Mac and Pi docker-volume-backup, then the T7 sync, and
+   `backup-monitor` passes. MinIO is stopped, not deleted, for a week, then removed.
 
 ## Whisper Speech-to-Text Service
 

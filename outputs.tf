@@ -108,3 +108,14 @@ output "asr_mlx_api_key" {
   value       = var.enable_asr_mlx ? random_password.asr_mlx_api_key[0].result : null
   sensitive   = true
 }
+
+output "garage_access_key" {
+  description = "Garage S3 key id shared by the backup clients (region: garage)"
+  value       = module.garage.access_key
+}
+
+output "garage_secret_key" {
+  description = "Garage S3 secret key. Read with: terraform output -raw garage_secret_key"
+  value       = module.garage.secret_key
+  sensitive   = true
+}
