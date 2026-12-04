@@ -116,7 +116,9 @@ resource "helm_release" "minio" {
 
       # No chart-made buckets: defaultBuckets adds a post-install job that pulls
       # quay.io/minio/mc, which is private since 2026 (401), so the release fails after
-      # the timeout. Nothing uses the `default` bucket.
+      # the timeout. Nothing uses the `default` bucket. The chart's default `users` list
+      # (a sample `console` user) adds the same job, so it is emptied too.
+      users = []
 
       # Network policy
       networkPolicy = {
