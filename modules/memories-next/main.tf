@@ -112,6 +112,10 @@ resource "cloudflare_record" "this" {
   type    = "CNAME"
   proxied = true
   comment = "Managed by Terraform - memories-next review tunnel"
+
+  # The hostname must never resolve before Access guards it: the app mounts the
+  # Photos library and notes.
+  depends_on = [cloudflare_zero_trust_access_policy.two_people]
 }
 
 resource "cloudflare_zero_trust_access_application" "this" {
@@ -162,5 +166,9 @@ resource "docker_container" "cloudflared" {
     value = "memories-next"
   }
 
-  depends_on = [cloudflare_zero_trust_tunnel_cloudflared_config.this]
+  # Serve nothing until Access guards the hostname.
+  depends_on = [
+    cloudflare_zero_trust_tunnel_cloudflared_config.this,
+    cloudflare_zero_trust_access_policy.two_people,
+  ]
 }
