@@ -24,7 +24,7 @@ resource "helm_release" "garage" {
       singleNode                   = true
       dbEngine                     = "sqlite"
       metadataAutoSnapshotInterval = "6h"
-      additionalTopLevelConfig     = "metadata_fsync = true"
+      additionalTopLevelConfig     = "metadata_fsync = true\ndata_fsync = true"
     }
 
     image = {
@@ -54,24 +54,29 @@ resource "helm_release" "garage" {
   })]
 }
 
-# Garage key ids are "GK" + 24 hex characters, secrets 64 hex: the format `garage key new` uses.
-resource "random_id" "access_key" {
-  byte_length = 12
+# Garage key ids are "GK" + 24 hex characters, secrets 64 hex: the format `garage key create`
+# uses. random_bytes keeps both out of plan output (random_id's result is not sensitive).
+resource "random_bytes" "access_key" {
+  length = 12
 }
 
-resource "random_id" "secret_key" {
-  byte_length = 32
+resource "random_bytes" "secret_key" {
+  length = 32
 }
 
 locals {
-  access_key_id = "GK${random_id.access_key.hex}"
-  secret_key    = random_id.secret_key.hex
+  access_key_id = "GK${random_bytes.access_key.hex}"
+  secret_key    = random_bytes.secret_key.hex
 }
 
 # The chart does not create keys or buckets. These are the quick-start CLI steps
-# (`key import`, `bucket create`, `bucket allow`), each skipped when already done, and re-run when
-# the release changes, so a reinstalled Garage gets its buckets back (the 2026-07 MinIO outage
-# was buckets lost on reinstall).
+# (`key import`, `bucket create`, `bucket allow`), each skipped when already done. They re-run when
+# the Helm revision, the bucket list or the key changes. A pod restart or a reinstall back at
+# revision 1 does NOT re-run them: if Garage ever loses its metadata, run
+#   terraform apply -replace=module.garage.null_resource.bootstrap
+# (the 2026-07 MinIO outage was buckets silently lost on reinstall). The key gets read/write on
+# each bucket, not owner: owner could delete buckets or turn on website mode, and the chart
+# always publishes the web port.
 resource "null_resource" "bootstrap" {
   triggers = {
     revision = helm_release.garage.metadata[0].revision
@@ -99,10 +104,14 @@ resource "null_resource" "bootstrap" {
         s=$(g status 2>/dev/null) && ! grep -q 'NO ROLE ASSIGNED' <<<"$s" && break
         sleep 2
       done
+      if grep -q 'NO ROLE ASSIGNED' <<<"$(g status)"; then
+        echo "garage: node still has no role after 60 s; check the pod log" >&2
+        exit 1
+      fi
       g key info "$KEY_ID" >/dev/null 2>&1 || g key import --yes -n homelab "$KEY_ID" "$KEY_SECRET"
       for b in $BUCKETS; do
         g bucket info "$b" >/dev/null 2>&1 || g bucket create "$b"
-        g bucket allow --read --write --owner "$b" --key "$KEY_ID" >/dev/null
+        g bucket allow --read --write "$b" --key "$KEY_ID" >/dev/null
       done
       g bucket list
     BASH

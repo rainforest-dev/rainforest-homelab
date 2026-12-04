@@ -805,11 +805,20 @@ Mac:
 | Credentials | k8s secret `homelab-minio` | `terraform output garage_access_key` / `-raw garage_secret_key` |
 | Admin API, `/metrics` | console `:9001` | in the pod only (the chart does not expose `:3903`) |
 
-- **Keys:** one shared key, `GK` + 24 hex, imported by the `bootstrap` null_resource (the quick-start CLI steps, since the chart creates no keys or buckets), which also
-  creates every bucket in `module.garage`'s `buckets` and grants the key read/write. It re-runs
-  when the container is replaced, so a rebuilt Garage gets its buckets back (the 2026-07 MinIO
-  outage was buckets lost on reinstall). Garage cannot take MinIO's `admin` key: clients switch
+- **Keys:** one shared key, `GK` + 24 hex, imported by the `bootstrap` null_resource (the
+  quick-start CLI steps, since the chart creates no keys or buckets), which also creates every
+  bucket in `module.garage`'s `buckets` and grants the key read/write (not owner: the chart always
+  publishes the web port `3902`, and owner could turn on website mode). It re-runs only when the
+  Helm revision, the bucket list or the key changes, not on a pod restart or a reinstall back at
+  revision 1. If Garage ever loses its metadata, get the buckets back with
+  `terraform apply -replace=module.garage.null_resource.bootstrap` (the 2026-07 MinIO outage was
+  buckets silently lost on reinstall). Garage cannot take MinIO's `admin` key: clients switch
   credentials at cutover, not only the endpoint.
+- **Durability:** SQLite metadata, `metadata_fsync` and `data_fsync` on, metadata snapshots every
+  6 h. One node means no replica to repair a lost block from, so every write is fsynced.
+- **Cluster-wide side effects of the chart:** it always enables `kubernetes_discovery`, installs a
+  ClusterRole that can create CRDs, and leaves the `garagenodes.deuxfleurs.fr` CRD behind on
+  uninstall. Harmless on this single-node cluster.
 - **CLI:** the image has no shell. `kubectl -n homelab exec ds/homelab-garage -c garage -- /garage status`
   (`bucket list`, `bucket info <b>`). The chart generates its RPC secret into the
   `homelab-garage-rpc-secret` Secret.
@@ -834,11 +843,16 @@ Mac:
      rclone/rclone:1 "$@"; }
    rc lsd m:                      # every bucket here must be in module.garage's buckets
    for b in default velero pi5-docker-backup mac-docker-backup; do
-     rc copy m:$b g:$b && rc check m:$b g:$b
+     rc sync m:$b g:$b && rc check --download m:$b g:$b
    done
    ```
+   `sync`, not `copy`, so a re-run also drops what MinIO's retention has pruned since, and the
+   `check` that follows does not fail on files only Garage still has. `--download` compares
+   contents: Velero and offen upload multipart, whose ETags are not MD5, so a plain `check`
+   would compare sizes only.
    A bucket that `lsd` lists and `buckets` does not: add it to `buckets`, apply, then copy it.
-3. **PR 2** points every client at Garage and moves it to `:9000`: the Mac's
+3. **PR 2** points every client at Garage and moves it to `:9000` (MinIO's LoadBalancer must
+   release `:9000` in the same apply, before Garage's service claims it): the Mac's
    docker-volume-backup, `minio-t7-sync` and `backup-monitor` (`mc` replaced by rclone), and the
    Pi's Velero and docker-volume-backup in `rainforest-iot` (new key in its tfvars, region
    `garage`). Re-run the step 2 copy right before, to pick up the night's backups.
