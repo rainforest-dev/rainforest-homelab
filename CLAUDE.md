@@ -857,14 +857,29 @@ Mac:
    docker-volume-backup run against `:9002` (offen has no region setting, and Garage requires
    `garage`), and a Velero BackupStorageLocation with `region: garage` and `s3ForcePathStyle`
    (try without `checksumAlgorithm: ""` first; the AWS plugin lists it for Ceph and B2, not Garage).
-4. **PR 2** points every client at Garage, which **stays on `:9002`** (every client changes key and
-   region anyway, so moving ports buys nothing and would race MinIO's LoadBalancer for `:9000`):
-   the Mac's docker-volume-backup, `minio-t7-sync` and `backup-monitor` (`mc` replaced by
-   `rclone sync`, keeping the empty-source guard, with `--max-delete`), and the Pi's Velero (BSL
-   and VSL region `garage`) and docker-volume-backup in `rainforest-iot` (new key in its tfvars).
-   Re-run the step 2 sync right before, to pick up the night's backups.
-5. **Verify:** one Velero backup, one Mac and Pi docker-volume-backup, then the T7 sync, and
-   `backup-monitor` passes. MinIO is stopped, not deleted, for a week, then removed.
+4. **PR 2** (this state) points every client at Garage, which **stays on `:9002`** (every client
+   changes key and region anyway, so moving ports buys nothing and would race MinIO's
+   LoadBalancer for `:9000`): the Mac's docker-volume-backup and `backup-t7-sync` (formerly
+   `minio-t7-sync`; `mc mirror` replaced by `rclone sync` with the empty-source guard and
+   `--max-delete`), and the Pi's Velero (BSL and VSL region `garage`) and docker-volume-backup in
+   `rainforest-iot` (new endpoint port and key in its tfvars). `backup-monitor` only reads files
+   on the T7 and did not change. Tested 2026-12-04: offen v2.43.0 uploads to Garage with no
+   region setting, and Velero 1.18 with the AWS plugin 1.14.1 needs `region: garage` and
+   `s3ForcePathStyle` but no `checksumAlgorithm`.
+   Re-run the step 2 sync right before the apply, to pick up the night's backups. The public
+   `s3.` tunnel hostname, an unauthenticated route to MinIO's S3 API that no client used, is gone.
+5. **Verify:** one Velero backup, one Mac and Pi docker-volume-backup, then the T7 sync
+   (`kubectl -n homelab create job --from=cronjob/backup-t7-sync t7-sync-check`), and
+   `backup-monitor` passes. MinIO keeps running, unused, for a week as the way back, then
+   `modules/minio` and its `minio.` console route are removed.
+
+A one-off offen run needs `--entrypoint /usr/bin/backup`: the image's default entrypoint is the
+cron daemon, so `docker run … backup` just stays up.
+
+Garage's `status` and `stats` report the free space of the Mac's internal disk, not the T7's:
+Docker Desktop's file sharing answers `statfs` for `/Volumes` with the internal disk's numbers.
+Writes land on the T7, and Garage does not refuse writes on that figure, so it is display-only.
+Garage also will not stop by itself when the T7 fills; watch the T7 in node_exporter.
 
 ## Whisper Speech-to-Text Service
 

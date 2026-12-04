@@ -148,7 +148,11 @@ resource "docker_container" "cloudflared" {
   image   = docker_image.cloudflared.image_id
   name    = "${var.project_name}-memories-next-cloudflared"
   restart = "always"
-  command = ["tunnel", "--no-autoupdate", "run"]
+
+  # cloudflared idles at 30-60 MiB; the cap keeps a leak from eating the Docker VM.
+  memory      = 128
+  memory_swap = -1
+  command     = ["tunnel", "--no-autoupdate", "run"]
 
   env = ["TUNNEL_TOKEN=${cloudflare_zero_trust_tunnel_cloudflared.this.tunnel_token}"]
 

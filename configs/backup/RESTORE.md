@@ -1,39 +1,41 @@
 # Backup & restore runbook
 
-The homelab backs up to **MinIO on the Mac Mini** (`host.docker.internal:9000`, LAN
-`<MAC_MINI_IP>:9000`). Buckets are guaranteed to exist by `modules/minio` (a `null_resource`
-that self-heals on reinstall — see the 2026-07 outage note below).
+The homelab backs up to **Garage on the Mac Mini** (`modules/garage`, S3 on
+`host.docker.internal:9002`, LAN `<MAC_MINI_IP>:9002`, region `garage`, path-style). Its data is
+on the T7 at `homelab-data/garage/`. The buckets and the one shared key are created by
+`module.garage`'s `bootstrap` resource.
 
-| Bucket | Contents | Offsite (Synology `/data/velero`)? |
-|---|---|---|
-| `velero` | Entire Pi k3s cluster (Velero, daily 02:00) | **Yes** |
-| `pi5-docker-backup` | Pi Docker volumes (HA, Pi-hole, Music Assistant, homebridge…), nightly 03:00, prefix `pi5/` | No (local MinIO only) |
-| `mac-docker-backup` | Mac Docker volumes + Postgres dump, nightly 03:30, prefix `mac/` | No (local MinIO only) |
+| Bucket | Contents |
+|---|---|
+| `velero` | Entire Pi k3s cluster (Velero, daily 02:00) |
+| `pi5-docker-backup` | Pi Docker volumes (HA, Pi-hole, Music Assistant, homebridge…), nightly 03:00, prefix `pi5/` |
+| `mac-docker-backup` | Mac Docker volumes (calibre, notebook, rss-manager) + Postgres dump, nightly 03:30, prefix `mac/` |
+| `default` | Unused so far |
 
-> **2026-07 outage:** MinIO was reinstalled and lost its buckets; because the buckets were not
-> IaC-managed, every Velero and docker-volume-backup upload failed silently for days. Fixed by
-> `modules/minio`'s `null_resource "minio_buckets"`. If backups ever fail with `NoSuchBucket`
-> or Velero shows `FailedValidation`, run `terraform apply -target=module.minio.null_resource.minio_buckets`.
+> **2026-07 outage:** MinIO was reinstalled and lost its buckets, and every Velero and
+> docker-volume-backup upload failed silently for days. If backups ever fail with `NoSuchBucket`
+> or Velero shows `FailedValidation`, check `garage bucket list` and re-create the buckets with
+> `terraform apply -replace=module.garage.null_resource.bootstrap`.
 
 ## Offsite: how the backups leave this machine
 
-MinIO stores its data on a Kubernetes PVC (inside the Docker Desktop VM). The
-`minio-t7-sync` CronJob (03:45 daily, `modules/minio-t7-sync`) mirrors every bucket
-through the S3 API onto the T7 at `homelab-data/minio-backup/`, and **Synology Drive
-Client backs the whole `homelab-data` folder up to the NAS** — that is the offsite copy.
+The `backup-t7-sync` CronJob (03:45 daily, `modules/backup-t7-sync`) mirrors every bucket
+through the S3 API onto the T7 as plain files at `homelab-data/minio-backup/` (the folder keeps
+its old name), and **Synology Drive Client backs the whole `homelab-data` folder up to the NAS**.
+That is the offsite copy.
 
-Two deliberate properties:
+Garage's own store and this mirror are both on the T7, so a dead T7 leaves the NAS copy only.
 
-- **Mirrored via the S3 API, not by copying MinIO's live data directory.** A file-level
-  copy of a running object store can capture torn writes, which would make the NAS copy —
-  the real last line of defence — unrestorable.
-- **An empty source bucket is skipped, never mirrored.** A MinIO fault can therefore never
-  propagate a deletion and wipe the offsite copy. A `SKIP <bucket>: source empty` line in
-  the CronJob log is the guard doing its job, not an error.
+Three deliberate properties:
 
-MinIO's own storage is deliberately NOT pointed at the T7: the chart owns the `/export`
-mount, and mounting the T7 there silently removes MinIO's data mount (see the comments in
-`modules/minio/main.tf`).
+- **Mirrored via the S3 API, not by copying Garage's data directory.** Garage keeps blocks and
+  a metadata database; a file-level copy of a running store can capture torn writes and cannot
+  be read without Garage. The mirror is ordinary files.
+- **An empty source bucket is skipped, never mirrored.** A `SKIP <bucket>: source empty` line
+  in the CronJob log is the guard doing its job, not an error. `default` is skipped every night
+  until something is put in it.
+- **`--max-delete 100`.** One run cannot remove more than that from a bucket's mirror; a run
+  that wants to fails, and `backup-monitor` then reports the stale copy.
 
 ## Monitoring — how you find out when a backup stops
 
@@ -51,32 +53,38 @@ Kubernetes cluster is not in Prometheus at all, so neither pipeline is observabl
 
 ## Credentials
 
-MinIO root creds live in the k8s secret `homelab-minio` (namespace `homelab`), keys
-`rootUser` / `rootPassword`. The password contains URL-unsafe characters, so always use
-`mc alias set` with separate arguments — never `MC_HOST=http://user:pass@host`:
+The Garage key comes from Terraform, never from a file in this repo. rclone runs from its
+image, with the remote passed as environment variables:
 
 ```bash
-RU=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootUser}' | base64 -d)
-RP=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootPassword}' | base64 -d)
-alias mc='docker run --rm -e RU="$RU" -e RP="$RP" -v "$PWD":/w -w /w --entrypoint sh minio/mc -c'
-mc 'mc alias set m http://host.docker.internal:9000 "$RU" "$RP" >/dev/null && mc ls m/'
+cd ~/Repositories/rainforest-homelab
+GK=$(terraform output -raw garage_access_key); GS=$(terraform output -raw garage_secret_key)
+rc() { docker run --rm -v "$PWD":/w -w /w \
+  -e RCLONE_CONFIG_G_TYPE=s3 -e RCLONE_CONFIG_G_PROVIDER=Other -e RCLONE_CONFIG_G_REGION=garage \
+  -e RCLONE_CONFIG_G_FORCE_PATH_STYLE=true -e RCLONE_CONFIG_G_ENDPOINT=http://host.docker.internal:9002 \
+  -e RCLONE_CONFIG_G_ACCESS_KEY_ID="$GK" -e RCLONE_CONFIG_G_SECRET_ACCESS_KEY="$GS" \
+  rclone/rclone:1.76.0 "$@"; }
+rc lsd g:
 ```
 
-## Restore a Mac Docker volume (proven 2026-07-27)
+If Garage itself is gone, the same archives are plain files on the T7 under
+`homelab-data/minio-backup/<bucket>/`, and on the NAS.
+
+## Restore a Mac Docker volume (proven with MinIO 2026-07-27; repeat on Garage)
 
 ```bash
 # 1. Download the newest Mac archive
-mc 'mc alias set m http://host.docker.internal:9000 "$RU" "$RP" >/dev/null; \
-    KEY=$(mc ls m/mac-docker-backup/mac/ | tail -1 | sed -E "s/.* ([^ ]+\.tar\.gz)$/\1/"); \
-    mc cp m/mac-docker-backup/mac/$KEY /w/restore.tar.gz'
+KEY=$(rc lsf g:mac-docker-backup/mac/ | sort | tail -1)
+rc copyto "g:mac-docker-backup/mac/$KEY" /w/restore.tar.gz
 
 # 2. Extract the volume subtree into a throwaway (or the real) volume
 docker volume create restore-test
 docker run --rm -v restore-test:/out -v "$PWD":/in alpine \
-  tar xzf /in/restore.tar.gz -C /out --strip-components=2 backup/calibre-web-config
+  tar xzf /in/restore.tar.gz -C /out --strip-components=2 backup/personal-calibre
 
-# Verify: app.db / config files present.  To restore for real, extract into the live volume
-# (stop the app container first).
+# Verify the app's database files are present. To restore for real, extract into the live
+# volume (stop the app container first). The subtrees are backup/personal-calibre,
+# backup/personal-notebook, backup/rss-manager and backup/postgres.
 ```
 
 ## Restore the Postgres database (proven 2026-07-27)

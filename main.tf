@@ -624,7 +624,7 @@ resource "docker_container" "dockerproxy" {
 
 # ─── Mac-side backup (Theme C1) ─────────────────────────────────────────────
 # Nightly logical dump of Postgres (all n8n/flowise data), then an offen backup
-# container ships the app volumes + that dump to MinIO. Closes the Mac-side gap
+# container ships the app volumes + that dump to Garage. Closes the Mac-side gap
 # the Theme C audit found (the Pi was covered; the Mac was not).
 
 module "postgres_backup" {
@@ -635,17 +635,27 @@ module "postgres_backup" {
 
 module "docker_volume_backup" {
   source                  = "./modules/docker-volume-backup"
-  minio_access_key        = module.minio.access_key
-  minio_secret_key        = module.minio.secret_key
+  s3_endpoint             = "host.docker.internal:${module.garage.s3_port}"
+  s3_access_key           = module.garage.access_key
+  s3_secret_key           = module.garage.secret_key
   postgres_dump_host_path = "${var.external_storage_path}/postgres-backups"
 }
 
-# Mirrors MinIO onto the T7 so Synology Drive Client carries the backups offsite.
-# Runs last (03:45), after the Pi and Mac backups have finished uploading.
-module "minio_t7_sync" {
-  source    = "./modules/minio-t7-sync"
-  namespace = "homelab"
-  t7_path   = "${var.external_storage_path}/minio-backup"
+# Mirrors the Garage buckets onto the T7 as plain files so Synology Drive Client carries the
+# backups offsite. Runs last (03:45), after the Pi and Mac backups have finished uploading.
+# The folder keeps its old name, minio-backup, so the NAS copy and backup-monitor carry on.
+moved {
+  from = module.minio_t7_sync
+  to   = module.backup_t7_sync
+}
+
+module "backup_t7_sync" {
+  source        = "./modules/backup-t7-sync"
+  namespace     = "homelab"
+  t7_path       = "${var.external_storage_path}/minio-backup"
+  s3_url        = module.garage.s3_endpoint
+  s3_access_key = module.garage.access_key
+  s3_secret_key = module.garage.secret_key
 }
 
 # Alerts into the Obsidian daily note when a backup stops arriving. Closes the gap
