@@ -200,10 +200,11 @@ module "minio" {
 }
 
 # Garage replaces MinIO (stage 1 of the Mac mini migration), from its official Helm chart. It
-# runs alongside MinIO on :9002 until the buckets are copied and every client is switched; then
-# it takes over :9000 and the minio module goes. Data and metadata live on the T7.
+# runs alongside MinIO on :9002, and stays there after every client is switched; then the minio
+# module goes. Data and metadata live on the T7.
 module "garage" {
-  source = "./modules/garage"
+  source     = "./modules/garage"
+  depends_on = [kubernetes_namespace.homelab]
 
   kube_context    = var.kubernetes_context
   kubeconfig_path = var.kubeconfig_path
