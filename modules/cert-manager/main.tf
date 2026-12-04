@@ -16,6 +16,22 @@ resource "helm_release" "cert_manager" {
       crds = {
         enabled = true
       }
+      resources = {
+        requests = { memory = "32Mi" }
+        limits   = { memory = "128Mi" }
+      }
+      cainjector = {
+        resources = {
+          requests = { memory = "32Mi" }
+          limits   = { memory = "128Mi" }
+        }
+      }
+      webhook = {
+        resources = {
+          requests = { memory = "16Mi" }
+          limits   = { memory = "64Mi" }
+        }
+      }
       # Resolve DNS-01 challenges against public resolvers, not the cluster's,
       # so a split-horizon record for the same name can never fake a pass.
       extraArgs = [

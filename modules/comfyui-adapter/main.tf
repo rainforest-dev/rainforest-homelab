@@ -60,6 +60,8 @@ resource "docker_container" "comfyui_adapter" {
     value = var.environment
   }
 
+  memory = 256
+
   # The image tag never changes, so a rebuild alone leaves the old container running.
   lifecycle {
     ignore_changes       = [memory_swap]

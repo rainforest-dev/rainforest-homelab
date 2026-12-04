@@ -145,6 +145,10 @@ resource "helm_release" "open-webui" {
 
       pipelines = {
         fullnameOverride = "open-webui-pipelines"
+        resources = {
+          requests = { memory = "64Mi" }
+          limits   = { memory = "512Mi" }
+        }
       }
 
       ollama = {

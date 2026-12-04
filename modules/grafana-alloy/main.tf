@@ -65,7 +65,7 @@ resource "docker_container" "alloy" {
   # scrape and docker-logs pipelines loaded, so adding an OTLP receiver and batch
   # processor to that ceiling would OOM-restart under load -- and an OOM loop
   # looks like flaky telemetry, which sends you debugging the wrong component.
-  memory     = 384
+  memory     = 512
   cpu_shares = 512
 
   lifecycle {
