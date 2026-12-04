@@ -525,7 +525,10 @@ module "cloudflare_tunnel" {
   domain_suffix              = var.domain_suffix
   cloudflare_account_id      = var.cloudflare_account_id
   cloudflare_api_token       = var.cloudflare_api_token
-  kubernetes_namespace       = "homelab"
+  # The namespace's name, not a module depends_on: a module-level depends_on defers the
+  # module's zone data source whenever the namespace is planned for creation, which makes
+  # zone_id unknown and plans every DNS record and Worker domain for replacement.
+  kubernetes_namespace       = kubernetes_namespace.homelab.metadata[0].name
   allowed_email_domains      = var.allowed_email_domains
   allowed_emails             = var.allowed_emails
   service_token_ids          = var.service_token_ids
@@ -533,8 +536,6 @@ module "cloudflare_tunnel" {
   google_oauth_client_secret = var.google_oauth_client_secret
   services                   = local.services
   cloudflared_version        = var.cloudflared_version
-
-  depends_on = [kubernetes_namespace.homelab]
 }
 
 # grafana-mcp folded into the Docker MCP Gateway (default profile). The standalone
