@@ -843,6 +843,8 @@ Mac:
      rclone/rclone:1 "$@"; }
    rc lsd m:                      # every bucket here must be in module.garage's buckets
    for b in default velero pi5-docker-backup mac-docker-backup; do
+     # An empty source would make sync empty Garage too, and check would then pass.
+     [ -n "$(rc lsf --max-depth 1 m:$b | head -1)" ] || { echo "m:$b is empty, skipped"; continue; }
      rc sync m:$b g:$b && rc check --download m:$b g:$b
    done
    ```
