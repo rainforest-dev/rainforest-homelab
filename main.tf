@@ -27,7 +27,7 @@ module "postgresql" {
 
   project_name = var.project_name
   environment  = var.environment
-  namespace    = "homelab"
+  namespace    = kubernetes_namespace.homelab.metadata[0].name
 
   # PostgreSQL configuration
   postgres_database     = "homelab"
@@ -160,7 +160,7 @@ module "n8n_database" {
   postgres_user        = module.postgresql.postgresql_username
   postgres_secret_name = module.postgresql.postgresql_secret_name
   postgres_secret_key  = "postgres-password"
-  namespace            = "homelab"
+  namespace            = kubernetes_namespace.homelab.metadata[0].name
 
   # Create service-specific user for better security
   service_user     = "n8n_user"
@@ -391,7 +391,7 @@ module "n8n" {
 
   project_name          = var.project_name
   environment           = var.environment
-  namespace             = "homelab"
+  namespace             = kubernetes_namespace.homelab.metadata[0].name
   external_storage_path = var.external_storage_path
 
   # Kubernetes Configuration
@@ -500,7 +500,7 @@ module "teleport" {
   source = "./modules/teleport"
 
   project_name            = var.project_name
-  namespace               = "homelab"
+  namespace               = kubernetes_namespace.homelab.metadata[0].name
   public_hostname         = "tp.${var.domain_suffix}"
   kubernetes_cluster_name = var.kubernetes_context
   teleport_version        = "18.11.9" # one major per apply (see modules/teleport/README.md)
@@ -630,7 +630,7 @@ resource "docker_container" "dockerproxy" {
 
 module "postgres_backup" {
   source         = "./modules/postgres-backup"
-  namespace      = "homelab"
+  namespace      = kubernetes_namespace.homelab.metadata[0].name
   dump_host_path = "${var.external_storage_path}/postgres-backups"
 }
 
@@ -652,7 +652,7 @@ moved {
 
 module "backup_t7_sync" {
   source        = "./modules/backup-t7-sync"
-  namespace     = "homelab"
+  namespace     = kubernetes_namespace.homelab.metadata[0].name
   t7_path       = "${var.external_storage_path}/minio-backup"
   s3_url        = module.garage.s3_endpoint
   s3_access_key = module.garage.access_key
@@ -663,7 +663,7 @@ module "backup_t7_sync" {
 # that let the 2026-07 backup outage run silently for days.
 module "backup_monitor" {
   source    = "./modules/backup-monitor"
-  namespace = "homelab"
+  namespace = kubernetes_namespace.homelab.metadata[0].name
   t7_path   = var.external_storage_path
   buckets = concat(
     ["minio-backup/velero", "minio-backup/pi5-docker-backup", "minio-backup/mac-docker-backup", "postgres-backups"],
