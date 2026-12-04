@@ -31,14 +31,6 @@ locals {
       }
     },
 
-    {
-      s3 = {
-        hostname    = "s3"
-        service_url = "http://homelab-minio.homelab.svc.cluster.local:9000"
-        enable_auth = false # S3 API doesn't need Zero Trust auth
-        type        = "kubernetes"
-      }
-    },
 
 
     # The hostnames before the library. Both apps answer their old page URLs with a permanent

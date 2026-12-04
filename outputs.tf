@@ -28,7 +28,6 @@ output "minio_connection_info" {
   description = "MinIO connection information"
   value = {
     console_url  = "https://minio.${var.domain_suffix}"
-    s3_api_url   = "https://s3.${var.domain_suffix}"
     access_key   = module.minio.access_key
     service_name = module.minio.service_name
     namespace    = module.minio.namespace

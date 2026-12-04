@@ -16,24 +16,23 @@ variable "retention_days" {
   default     = 14
 }
 
-variable "minio_bucket" {
-  description = "MinIO bucket for Mac backups (pre-created by the minio module)"
+variable "s3_bucket" {
+  description = "Bucket for Mac backups (created by the garage module)"
   type        = string
   default     = "mac-docker-backup"
 }
 
-variable "minio_endpoint" {
-  description = "MinIO S3 endpoint reachable from a Mac Docker container"
+variable "s3_endpoint" {
+  description = "S3 endpoint (host:port, no scheme) reachable from a Mac Docker container"
   type        = string
-  default     = "host.docker.internal:9000"
 }
 
-variable "minio_access_key" {
+variable "s3_access_key" {
   type      = string
   sensitive = true
 }
 
-variable "minio_secret_key" {
+variable "s3_secret_key" {
   type      = string
   sensitive = true
 }

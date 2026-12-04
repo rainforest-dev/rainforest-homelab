@@ -21,7 +21,6 @@ output "service_urls" {
     flowise    = "https://flowise.${var.domain_suffix}"
     n8n        = "https://n8n.${var.domain_suffix}"
     minio      = "https://minio.${var.domain_suffix}"
-    s3         = "https://s3.${var.domain_suffix}"
   }
 }
 
