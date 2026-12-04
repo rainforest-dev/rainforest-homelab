@@ -65,7 +65,9 @@ resource "random_bytes" "secret_key" {
 }
 
 locals {
-  access_key_id = "GK${random_bytes.access_key.hex}"
+  # random_bytes marks hex as sensitive; the key id is an identifier, not a secret (Garage prints it
+  # in `key list`), so it stays readable in plan output and `terraform output`.
+  access_key_id = nonsensitive("GK${random_bytes.access_key.hex}")
   secret_key    = random_bytes.secret_key.hex
 }
 
@@ -100,12 +102,15 @@ resource "null_resource" "bootstrap" {
       g() { kubectl --context "$CTX" -n "$NS" exec "ds/$DS" -c garage -- /garage "$@"; }
       kubectl --context "$CTX" -n "$NS" rollout status "ds/$DS" --timeout=180s
       # --single-node applies the layout at startup; wait until the node has a role.
+      ready=no
       for i in $(seq 1 30); do
-        s=$(g status 2>/dev/null) && ! grep -q 'NO ROLE ASSIGNED' <<<"$s" && break
+        if s=$(g status 2>/dev/null) && ! grep -q 'NO ROLE ASSIGNED' <<<"$s"; then
+          ready=yes; break
+        fi
         sleep 2
       done
-      if grep -q 'NO ROLE ASSIGNED' <<<"$(g status)"; then
-        echo "garage: node still has no role after 60 s; check the pod log" >&2
+      if [ "$ready" != yes ]; then
+        echo "garage: node has no role (or garage status failed) after 60 s; check the pod log" >&2
         exit 1
       fi
       g key info "$KEY_ID" >/dev/null 2>&1 || g key import --yes -n homelab "$KEY_ID" "$KEY_SECRET"
