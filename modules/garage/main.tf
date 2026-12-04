@@ -1,21 +1,60 @@
 # Garage: single-node S3 object storage that replaces MinIO (community MinIO is no longer
-# maintained, and minio/mc with it).
+# maintained, and minio/mc with it). Deployed with Garage's official Helm chart; every value
+# below is a documented chart value (https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/).
 #
-# Unlike MinIO, whose data sat on a PVC inside the Docker Desktop VM, Garage keeps both its
-# metadata and its blocks on the T7 (var.storage_path). A Docker Desktop reset or a switch to
-# the Docker VMM engine therefore leaves the backups where they are.
-#
-# Metadata uses SQLite, not Garage's default LMDB: LMDB is prone to corruption after an unclean
-# shutdown, and with one node there is no peer to rebuild it from. Garage also snapshots the
-# metadata every 6 hours into meta/snapshots.
+# Three departures from the chart defaults, each needed on this Mac:
+#   - image: the chart defaults to dxflrs/amd64_garage; the Mac is arm64, so the multi-arch
+#     dxflrs/garage is used. The tag still follows the chart's appVersion.
+#   - DaemonSet + hostPath instead of a StatefulSet's PVCs: PVCs live inside the Docker Desktop
+#     VM, which a reset or a switch to Docker VMM wipes. hostPath puts meta/ and data/ on the T7.
+#   - SQLite metadata: Garage's docs advise it for durability; LMDB (the chart default) can
+#     corrupt on an unclean shutdown, and one node has no peer to rebuild it from.
 
-locals {
-  image_repository = regex("^(.*):[^:/]+$", var.image)[0]
-  container_name   = "${var.project_name}-garage"
-  region           = "garage"
+resource "helm_release" "garage" {
+  name       = var.release_name
+  namespace  = var.namespace
+  repository = "https://garagehq.deuxfleurs.fr/_helm"
+  chart      = "garage"
+  version    = var.chart_version
+
+  values = [yamlencode({
+    fullnameOverride = var.release_name
+
+    garage = {
+      singleNode                   = true
+      dbEngine                     = "sqlite"
+      metadataAutoSnapshotInterval = "6h"
+      additionalTopLevelConfig     = "metadata_fsync = true"
+    }
+
+    image = {
+      repository = "dxflrs/garage"
+    }
+
+    deployment = {
+      kind = "DaemonSet"
+    }
+
+    persistence = {
+      meta = { hostPath = "${var.storage_path}/meta" }
+      data = { hostPath = "${var.storage_path}/data" }
+    }
+
+    # LoadBalancer so Docker Desktop binds the S3 port on the host, as it does for MinIO:
+    # the Pi's Velero and docker-volume-backup reach it over the LAN.
+    service = {
+      type = "LoadBalancer"
+      s3   = { api = { port = var.s3_port } }
+    }
+
+    resources = {
+      requests = { cpu = "50m", memory = "128Mi" }
+      limits   = { memory = var.memory_limit }
+    }
+  })]
 }
 
-# Garage key ids are "GK" + 24 hex characters; secrets are 64 hex characters.
+# Garage key ids are "GK" + 24 hex characters, secrets 64 hex: the format `garage key new` uses.
 resource "random_id" "access_key" {
   byte_length = 12
 }
@@ -24,141 +63,37 @@ resource "random_id" "secret_key" {
   byte_length = 32
 }
 
-resource "random_id" "rpc_secret" {
-  byte_length = 32
-}
-
-resource "random_password" "admin_token" {
-  length  = 48
-  special = false
-}
-
-resource "random_password" "metrics_token" {
-  length  = 48
-  special = false
-}
-
 locals {
   access_key_id = "GK${random_id.access_key.hex}"
   secret_key    = random_id.secret_key.hex
-
-  config = <<-TOML
-    metadata_dir = "/var/lib/garage/meta"
-    data_dir     = "/var/lib/garage/data"
-    db_engine    = "sqlite"
-    metadata_fsync = true
-    metadata_auto_snapshot_interval = "6h"
-
-    replication_factor = 1
-
-    rpc_bind_addr   = "[::]:3901"
-    rpc_public_addr = "127.0.0.1:3901"
-    rpc_secret      = "${random_id.rpc_secret.hex}"
-
-    [s3_api]
-    s3_region     = "${local.region}"
-    api_bind_addr = "[::]:3900"
-
-    [admin]
-    api_bind_addr = "[::]:3903"
-    admin_token   = "${random_password.admin_token.result}"
-    metrics_token = "${random_password.metrics_token.result}"
-  TOML
 }
 
-data "docker_registry_image" "garage" {
-  name = var.image
-}
-
-resource "docker_image" "garage" {
-  name         = "${local.image_repository}@${data.docker_registry_image.garage.sha256_digest}"
-  keep_locally = true
-}
-
-resource "docker_container" "garage" {
-  image   = docker_image.garage.image_id
-  name    = local.container_name
-  restart = "always"
-
-  # --single-node creates and applies a one-node layout on first start, so no
-  # `garage layout assign/apply` step is needed.
-  command = ["/garage", "server", "--single-node"]
-
-  memory      = var.memory_mb
-  memory_swap = -1
-
-  upload {
-    file    = "/etc/garage.toml"
-    content = local.config
-  }
-
-  ports {
-    internal = 3900
-    external = var.s3_port
-    ip       = var.s3_bind_ip
-  }
-
-  ports {
-    internal = 3903
-    external = var.admin_port
-    ip       = "127.0.0.1"
-  }
-
-  volumes {
-    container_path = "/var/lib/garage/meta"
-    host_path      = "${var.storage_path}/meta"
-  }
-
-  volumes {
-    container_path = "/var/lib/garage/data"
-    host_path      = "${var.storage_path}/data"
-  }
-
-  healthcheck {
-    test     = ["CMD", "/garage", "status"]
-    interval = "30s"
-    timeout  = "10s"
-    retries  = 3
-  }
-
-  labels {
-    label = "project"
-    value = var.project_name
-  }
-  labels {
-    label = "environment"
-    value = var.environment
-  }
-  labels {
-    label = "service"
-    value = "garage"
-  }
-}
-
-# Creates the shared key and the buckets, and grants the key read/write on each. Every step is
-# idempotent, and it re-runs when the container is replaced or the bucket list changes, so a
-# rebuilt Garage heals itself (the lesson of the 2026-07 MinIO outage, where a reinstall dropped
-# buckets and every nightly upload failed with NoSuchBucket for days).
+# The chart does not create keys or buckets. These are the quick-start CLI steps
+# (`key import`, `bucket create`, `bucket allow`), each skipped when already done, and re-run when
+# the release changes, so a reinstalled Garage gets its buckets back (the 2026-07 MinIO outage
+# was buckets lost on reinstall).
 resource "null_resource" "bootstrap" {
   triggers = {
-    container = docker_container.garage.id
-    buckets   = join(",", var.buckets)
-    key       = local.access_key_id
+    revision = helm_release.garage.metadata[0].revision
+    buckets  = join(",", var.buckets)
+    key      = local.access_key_id
   }
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
     environment = {
-      DOCKER_HOST = var.docker_host
-      C           = local.container_name
-      KEY_ID      = local.access_key_id
-      KEY_SECRET  = local.secret_key
-      BUCKETS     = join(" ", var.buckets)
+      KUBECONFIG = pathexpand(var.kubeconfig_path)
+      CTX        = var.kube_context
+      NS         = var.namespace
+      DS         = var.release_name
+      KEY_ID     = local.access_key_id
+      KEY_SECRET = local.secret_key
+      BUCKETS    = join(" ", var.buckets)
     }
     command = <<-BASH
       set -euo pipefail
-      g() { docker exec "$C" /garage "$@"; }
-      for i in $(seq 1 30); do g status >/dev/null 2>&1 && break; sleep 2; done
+      g() { kubectl --context "$CTX" -n "$NS" exec "ds/$DS" -c garage -- /garage "$@"; }
+      kubectl --context "$CTX" -n "$NS" rollout status "ds/$DS" --timeout=180s
       # --single-node applies the layout at startup; wait until the node has a role.
       for i in $(seq 1 30); do
         s=$(g status 2>/dev/null) && ! grep -q 'NO ROLE ASSIGNED' <<<"$s" && break

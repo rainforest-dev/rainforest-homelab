@@ -786,32 +786,39 @@ header passes through, which n8n needs (`MCP-Protocol-Version`, `Mcp-Method`, `M
 ## Object storage: MinIO to Garage
 
 Community MinIO and `minio/mc` are no longer maintained, so the backup buckets move to Garage
-(`modules/garage`, `dxflrs/garage`, single node). It is a Docker container, not a Helm release,
-and keeps its metadata (SQLite) and blocks on the T7 under `homelab-data/garage/`, so a Docker
-Desktop reset or a switch to the Docker VMM engine does not touch it. MinIO's data sits on a PVC
-inside the VM, which is why it goes first.
+(`modules/garage`), installed from Garage's **official Helm chart** (repo
+`https://garagehq.deuxfleurs.fr/_helm`, chart `0.10.7` = Garage v2.6.0) with `singleNode: true`.
+Stick to documented chart values; the three departures from its defaults are each forced by this
+Mac:
+
+- `image.repository = dxflrs/garage`: the chart defaults to the amd64-only image.
+- `deployment.kind = DaemonSet` with `persistence.*.hostPath` on the T7 (`homelab-data/garage/`):
+  the default StatefulSet keeps its PVCs inside the Docker Desktop VM, which a reset or the switch
+  to Docker VMM wipes. MinIO's data sits on such a PVC, which is why it goes first.
+- `dbEngine = sqlite`: Garage's docs recommend it for durability; the default LMDB can corrupt on
+  an unclean shutdown, and one node has no peer to rebuild from.
 
 | | MinIO (retiring) | Garage |
 |---|---|---|
-| S3 port on the host | `9000` (all interfaces) | `9002` until cutover, then `9000` |
+| S3 port on the host | `9000` (all interfaces) | `9002` until cutover, then `9000` (LoadBalancer; the chart's web port `3902` is bound too, unused) |
 | Region clients must send | `minio` (ignored) | `garage` (required) |
 | Credentials | k8s secret `homelab-minio` | `terraform output garage_access_key` / `-raw garage_secret_key` |
-| Admin API, `/metrics` | console `:9001` | `127.0.0.1:3903` (loopback only) |
+| Admin API, `/metrics` | console `:9001` | in the pod only (the chart does not expose `:3903`) |
 
-- **Keys:** one shared key, `GK` + 24 hex, imported by the `bootstrap` null_resource, which also
+- **Keys:** one shared key, `GK` + 24 hex, imported by the `bootstrap` null_resource (the quick-start CLI steps, since the chart creates no keys or buckets), which also
   creates every bucket in `module.garage`'s `buckets` and grants the key read/write. It re-runs
   when the container is replaced, so a rebuilt Garage gets its buckets back (the 2026-07 MinIO
   outage was buckets lost on reinstall). Garage cannot take MinIO's `admin` key: clients switch
   credentials at cutover, not only the endpoint.
-- **CLI:** the image has no shell. `docker exec homelab-garage /garage status`, `bucket list`,
-  `bucket info <b>`.
+- **CLI:** the image has no shell. `kubectl -n homelab exec ds/homelab-garage -c garage -- /garage status`
+  (`bucket list`, `bucket info <b>`). The chart generates its RPC secret into the
+  `homelab-garage-rpc-secret` Secret.
 - **Clients:** always path-style and region `garage`. rclone: `provider = Other`,
   `force_path_style = true`.
 
 ### Cutover (stage 1 of the Mac mini migration)
 
-1. **Apply PR 1** (this module, alongside MinIO). `docker exec homelab-garage /garage bucket list`
-   shows the buckets.
+1. **Apply** `module.garage` (alongside MinIO). The `bucket list` above shows the buckets.
 2. **Copy** every MinIO bucket with rclone and check it (MinIO stays live, nothing is deleted):
    ```bash
    RU=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootUser}' | base64 -d)

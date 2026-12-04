@@ -1,14 +1,19 @@
-output "container_name" {
-  value = docker_container.garage.name
+output "release_name" {
+  value = helm_release.garage.name
 }
 
 output "s3_region" {
-  description = "Region clients must send (Garage rejects us-east-1 unless redirected)"
-  value       = local.region
+  description = "Region clients must send"
+  value       = "garage"
 }
 
 output "s3_port" {
   value = var.s3_port
+}
+
+output "s3_endpoint" {
+  description = "In-cluster S3 endpoint"
+  value       = "http://${var.release_name}.${var.namespace}.svc.cluster.local:${var.s3_port}"
 }
 
 output "access_key" {
@@ -18,15 +23,5 @@ output "access_key" {
 
 output "secret_key" {
   value     = local.secret_key
-  sensitive = true
-}
-
-output "admin_token" {
-  value     = random_password.admin_token.result
-  sensitive = true
-}
-
-output "metrics_token" {
-  value     = random_password.metrics_token.result
   sensitive = true
 }
