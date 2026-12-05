@@ -624,6 +624,33 @@ logins in `ALLOWED_GITHUB_LOGINS` get a token. Nothing to configure in the clien
 For local development, `http://localhost:3101/mcp` reaches the gateway directly. Never put a
 client ID or secret in this file: the repo is public.
 
+### OAuth Worker deploy
+
+`modules/oauth-worker` owns the Worker `homelab-oauth-gateway`: its code
+(`cloudflare_workers_script`), bindings and custom domains. Terraform uploads a bundle; it does not
+build one, so build before every plan that should ship code changes:
+
+```bash
+cd workers/oauth-gateway && npm ci && npx wrangler deploy --dry-run --outdir dist && cd -
+terraform plan
+```
+
+The plan fails with the build command if `dist/index.js` is missing. `content_sha256` is the
+bundle's hash, so an unchanged bundle plans no change.
+
+- **Never `wrangler deploy`** this Worker. It would upload a version Terraform does not know about,
+  and the next apply would replace it. `wrangler dev` is fine.
+- **Bindings:** `OAUTH_KV`, the `vars` (`GITHUB_CALLBACK_URL`, `ALLOWED_GITHUB_LOGINS`), and the
+  gateway secrets as `secret_text` (`CALIBRE_`, `LIBRARY_`, `MEMORIES_GATEWAY_SECRET`,
+  `N8N_MCP_TOKEN`). `wrangler.jsonc` keeps the same KV id, vars, compatibility date and flags for
+  `wrangler dev`; change both together.
+- **GitHub secrets** (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_ENCRYPTION_KEY`) stay
+  `wrangler secret put` secrets, outside Terraform. The upload names them as `inherit` bindings,
+  which carry each value from the previous version; `bindings_inherit = "strict"` fails the upload
+  (error 10057) rather than silently dropping one. To rotate one, `wrangler secret put` it.
+- **Provider v5** (since 2026-12): requires Terraform 1.8 or later (`moved` across resource
+  types, `removed`).
+
 ## Memories MCP (read-only, behind the OAuth Worker)
 
 Clients connect at `https://memories-mcp.rainforest.tools/mcp`. The Worker routes that
@@ -635,7 +662,7 @@ The Worker sends the backend `x-memories-gateway: <secret>` and `X-Forwarded-Log
 `MEMORIES_MCP_SECRET` is unset and 401 without the right header or a login.
 
 - **Secret:** `random_password.memories_mcp_secret` in the root module. Terraform writes it to
-  the Worker as `MEMORIES_GATEWAY_SECRET` (`cloudflare_workers_secret` in
+  the Worker as `MEMORIES_GATEWAY_SECRET` (a `secret_text` binding of the Worker script in
   `modules/oauth-worker`) and to the container as `MEMORIES_MCP_SECRET`. Do not
   `wrangler secret put` it by hand. Read it with `terraform output -raw memories_mcp_secret`.
 - **Rotate:** `terraform apply -replace='random_password.memories_mcp_secret[0]'` updates both
@@ -645,7 +672,7 @@ The Worker sends the backend `x-memories-gateway: <secret>` and `X-Forwarded-Log
   (measured 2026-10-04: a pod got `200` from a `127.0.0.1`-published port, the LAN address got
   no answer).
 - **Worker routing** lives in `workers/oauth-gateway/src/backends.ts`. After changing it,
-  `npx wrangler deploy` from `workers/oauth-gateway`.
+  rebuild the bundle and apply (see "OAuth Worker deploy").
 
 ### Auto-import (launchd, host)
 
@@ -679,8 +706,9 @@ applied first.
 - **Semantic search:** embeds through the host's Ollama at `CALIBRE_OLLAMA_URL`
   (`host.docker.internal:11434`, module var `ollama_url`). The app's default model must be pulled
   on the host; with the URL unset, search stays lexical-only.
-- **Order:** `terraform apply` before `npx wrangler deploy`. A Worker that routes calibre with a
-  gateway but has no `CALIBRE_GATEWAY_SECRET` answers 503.
+- **Order:** none since the Worker moved into Terraform: one apply uploads the code and
+  `CALIBRE_GATEWAY_SECRET` together. A Worker that routes calibre with a gateway but has no
+  `CALIBRE_GATEWAY_SECRET` answers 503.
 - **Notebook tools:** calibre still lists the nine notebook tools, but forwards each call to
   personal-notebook (see below) with `x-notebook-gateway` and the caller's login. Without
   `NOTEBOOK_INTERNAL_URL` the tools stay listed and every call says why it cannot run.
@@ -699,9 +727,9 @@ that have not moved.
   `LIBRARY_GATEWAY_SECRET` and to the hall as `LIBRARY_MCP_SECRET`. The hall also gets
   `LIBRARY_BOOKS_MCP_SECRET` (calibre's secret) and `LIBRARY_NOTEBOOKS_MCP_SECRET`. Read it with
   `terraform output -raw library_mcp_secret`.
-- **Order:** the hall image with `/api/mcp` (monorepo release), then `terraform apply`, then
-  `npx wrangler deploy` from `workers/oauth-gateway`. A Worker that routes library-mcp with no
-  `LIBRARY_GATEWAY_SECRET` answers 503.
+- **Order:** the hall image with `/api/mcp` (monorepo release), then rebuild the Worker bundle
+  and `terraform apply`. A Worker that routes library-mcp with no `LIBRARY_GATEWAY_SECRET`
+  answers 503.
 
 ## Library (`library.rainforest.tools`)
 
@@ -780,9 +808,8 @@ header passes through, which n8n needs (`MCP-Protocol-Version`, `Mcp-Method`, `M
   session. Put it in `terraform.tfvars` as `n8n_mcp_token` and set `enable_n8n_mcp = true`.
   Terraform writes it to the Worker as `N8N_MCP_TOKEN`; do not `wrangler secret put` it.
   Rotating it in n8n means updating tfvars and applying again.
-- **Order:** `terraform apply` (route, DNS, Worker domain and secret) before
-  `npx wrangler deploy` from `workers/oauth-gateway`. A Worker that routes n8n-mcp but has no
-  `N8N_MCP_TOKEN` answers 503.
+- **Order:** none: one `terraform apply` sets the route, DNS, Worker domain, code and token. A
+  Worker that routes n8n-mcp but has no `N8N_MCP_TOKEN` answers 503.
 - **Scope:** n8n only exposes workflows you opt in per workflow (or with "MCP access for new
   workflows"). Narrow "Allowed callback URLs" from All while you are there.
 - This is the only n8n MCP. The older catalog `n8n` server in the Docker MCP gateway

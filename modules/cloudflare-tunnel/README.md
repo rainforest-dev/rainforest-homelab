@@ -30,8 +30,8 @@ Internet → Cloudflare Edge → Tunnel → cloudflared pods → Kubernetes Serv
 
 | Name | Version |
 |------|---------|
-| terraform | >= 1.0 |
-| cloudflare | ~> 4.0 |
+| terraform | >= 1.8 |
+| cloudflare | ~> 5.30 |
 | kubectl | ~> 1.14 |
 | random | ~> 3.0 |
 
@@ -39,7 +39,7 @@ Internet → Cloudflare Edge → Tunnel → cloudflared pods → Kubernetes Serv
 
 | Name | Version |
 |------|---------|
-| cloudflare | ~> 4.0 |
+| cloudflare | ~> 5.30 |
 | kubectl | ~> 1.14 |
 | random | ~> 3.0 |
 

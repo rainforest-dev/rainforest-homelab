@@ -18,7 +18,7 @@ subagents before it opens a PR.
 - CLAUDE.md "Docker MCP Gateway" (loopback binding, Host header rewrite, reload with
   `bootout`/`bootstrap`, not `kickstart`)
 - CLAUDE.md "Memories MCP" and "Calibre MCP" (`^/mcp$` tunnel rules, gateway secret,
-  `127.0.0.1` publishing, apply before `wrangler deploy`)
+  `127.0.0.1` publishing) and "OAuth Worker deploy" (Terraform uploads the Worker; never `wrangler deploy`)
 - CLAUDE.md "Security Considerations"
 
 ## Severity

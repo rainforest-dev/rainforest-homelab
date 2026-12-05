@@ -1,75 +1,157 @@
-# The OAuth Worker is deployed via Wrangler with name "homelab-oauth-gateway" 
-# It has its own KV namespace and secrets configured via Wrangler, except
-# MEMORIES_GATEWAY_SECRET, CALIBRE_GATEWAY_SECRET, LIBRARY_GATEWAY_SECRET and N8N_MCP_TOKEN, which Terraform
-# owns so each matches its backend.
+# The OAuth Worker ("homelab-oauth-gateway"): its code, bindings and custom domains.
+#
+# Terraform uploads the bundle that `wrangler deploy --dry-run` builds; it does not build it.
+# Build it first (workers/oauth-gateway/README.md):
+#   cd workers/oauth-gateway && npm ci && npx wrangler deploy --dry-run --outdir dist
+# Never `wrangler deploy` this Worker: it would upload a version Terraform does not know about.
+#
+# GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and COOKIE_ENCRYPTION_KEY stay `wrangler secret put`
+# secrets. The upload names them as `inherit` bindings, which carry each value over from the
+# previous version without Terraform ever holding it; `bindings_inherit = "strict"` fails the
+# upload instead of dropping one that is missing.
 
-# Custom domains for the OAuth Worker
-resource "cloudflare_workers_domain" "oauth_gateway" {
-  account_id = var.cloudflare_account_id
-  hostname   = "docker-mcp.${var.domain_suffix}"
-  service    = "${var.project_name}-oauth-gateway"
-  zone_id    = var.cloudflare_zone_id
+locals {
+  worker_name   = "${var.project_name}-oauth-gateway"
+  bundle_path   = "${path.root}/${var.bundle_dir}/index.js"
+  bundle_exists = fileexists(local.bundle_path)
+
+  # Keep these equal to `vars` in wrangler.jsonc, which `wrangler dev` reads.
+  vars = {
+    GITHUB_CALLBACK_URL   = "https://docker-mcp.${var.domain_suffix}/callback"
+    ALLOWED_GITHUB_LOGINS = var.allowed_github_logins
+  }
+
+  inherited_secrets = ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "COOKIE_ENCRYPTION_KEY"]
+
+  gateway_secrets = merge(
+    {
+      CALIBRE_GATEWAY_SECRET = var.calibre_gateway_secret
+      LIBRARY_GATEWAY_SECRET = var.library_gateway_secret
+    },
+    var.enable_memories_mcp ? { MEMORIES_GATEWAY_SECRET = var.memories_gateway_secret } : {},
+    # The n8n MCP access token (n8n → Settings → Instance-level MCP). The Worker sends it as
+    # "Authorization: Bearer <token>" to n8n's /mcp-server/http.
+    var.enable_n8n_mcp ? { N8N_MCP_TOKEN = var.n8n_mcp_token } : {},
+  )
+
+  # Every binding object has the same keys so the list has one element type.
+  bindings = concat(
+    [{ type = "kv_namespace", name = "OAUTH_KV", namespace_id = var.kv_namespace_id, text = null }],
+    [for name, value in local.vars : { type = "plain_text", name = name, namespace_id = null, text = value }],
+    [for name in local.inherited_secrets : { type = "inherit", name = name, namespace_id = null, text = null }],
+    [for name, value in local.gateway_secrets : { type = "secret_text", name = name, namespace_id = null, text = value }],
+  )
+
+  custom_domains = merge(
+    {
+      oauth_gateway       = "docker-mcp"
+      calibre_mcp_gateway = "calibre-mcp"
+      library_mcp_gateway = "library-mcp"
+    },
+    var.enable_memories_mcp ? { memories_mcp_gateway = "memories-mcp" } : {},
+    var.enable_n8n_mcp ? { n8n_mcp_gateway = "n8n-mcp" } : {},
+  )
 }
 
-resource "cloudflare_workers_domain" "calibre_mcp_gateway" {
-  account_id = var.cloudflare_account_id
-  hostname   = "calibre-mcp.${var.domain_suffix}"
-  service    = "${var.project_name}-oauth-gateway"
-  zone_id    = var.cloudflare_zone_id
-}
-
-resource "cloudflare_workers_domain" "memories_mcp_gateway" {
-  count      = var.enable_memories_mcp ? 1 : 0
-  account_id = var.cloudflare_account_id
-  hostname   = "memories-mcp.${var.domain_suffix}"
-  service    = "${var.project_name}-oauth-gateway"
-  zone_id    = var.cloudflare_zone_id
-}
-
-# `wrangler deploy` keeps existing secrets, so a Terraform-managed one survives redeploys.
-resource "cloudflare_workers_secret" "memories_gateway" {
-  count       = var.enable_memories_mcp ? 1 : 0
+resource "cloudflare_workers_script" "oauth_gateway" {
   account_id  = var.cloudflare_account_id
-  script_name = "${var.project_name}-oauth-gateway"
-  name        = "MEMORIES_GATEWAY_SECRET"
-  secret_text = var.memories_gateway_secret
+  script_name = local.worker_name
+
+  main_module    = "index.js"
+  content_file   = local.bundle_path
+  content_sha256 = local.bundle_exists ? filesha256(local.bundle_path) : "missing" # the precondition explains
+
+  compatibility_date  = var.compatibility_date
+  compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+  bindings         = local.bindings
+  bindings_inherit = "strict"
+
+  observability = {
+    enabled = true
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.bundle_exists
+      error_message = "No Worker bundle at ${local.bundle_path}. Build it: cd workers/oauth-gateway && npm ci && npx wrangler deploy --dry-run --outdir dist"
+    }
+  }
 }
 
-resource "cloudflare_workers_domain" "n8n_mcp_gateway" {
-  count      = var.enable_n8n_mcp ? 1 : 0
+# Custom domains for the OAuth Worker. Creating one is an upsert (PUT /workers/domains), so
+# taking over the hostnames the v4 cloudflare_workers_domain resources attached is not an outage.
+resource "cloudflare_workers_custom_domain" "this" {
+  for_each = local.custom_domains
+
   account_id = var.cloudflare_account_id
-  hostname   = "n8n-mcp.${var.domain_suffix}"
-  service    = "${var.project_name}-oauth-gateway"
   zone_id    = var.cloudflare_zone_id
+  hostname   = "${each.value}.${var.domain_suffix}"
+  service    = cloudflare_workers_script.oauth_gateway.script_name
 }
 
-resource "cloudflare_workers_secret" "calibre_gateway" {
-  account_id  = var.cloudflare_account_id
-  script_name = "${var.project_name}-oauth-gateway"
-  name        = "CALIBRE_GATEWAY_SECRET"
-  secret_text = var.calibre_gateway_secret
+# Cloudflare provider v5 has neither cloudflare_workers_domain nor cloudflare_workers_secret.
+# Drop them from state without touching Cloudflare: the domains are re-attached above and the
+# secrets become secret_text bindings on the script.
+removed {
+  from = cloudflare_workers_domain.oauth_gateway
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "cloudflare_workers_domain" "library_mcp_gateway" {
-  account_id = var.cloudflare_account_id
-  hostname   = "library-mcp.${var.domain_suffix}"
-  service    = "${var.project_name}-oauth-gateway"
-  zone_id    = var.cloudflare_zone_id
+removed {
+  from = cloudflare_workers_domain.calibre_mcp_gateway
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "cloudflare_workers_secret" "library_gateway" {
-  account_id  = var.cloudflare_account_id
-  script_name = "${var.project_name}-oauth-gateway"
-  name        = "LIBRARY_GATEWAY_SECRET"
-  secret_text = var.library_gateway_secret
+removed {
+  from = cloudflare_workers_domain.memories_mcp_gateway
+  lifecycle {
+    destroy = false
+  }
 }
 
-# The n8n MCP access token (n8n → Settings → Instance-level MCP). The Worker sends it as
-# "Authorization: Bearer <token>" to n8n's /mcp-server/http.
-resource "cloudflare_workers_secret" "n8n_mcp_token" {
-  count       = var.enable_n8n_mcp ? 1 : 0
-  account_id  = var.cloudflare_account_id
-  script_name = "${var.project_name}-oauth-gateway"
-  name        = "N8N_MCP_TOKEN"
-  secret_text = var.n8n_mcp_token
+removed {
+  from = cloudflare_workers_domain.n8n_mcp_gateway
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = cloudflare_workers_domain.library_mcp_gateway
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = cloudflare_workers_secret.memories_gateway
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = cloudflare_workers_secret.calibre_gateway
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = cloudflare_workers_secret.library_gateway
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = cloudflare_workers_secret.n8n_mcp_token
+  lifecycle {
+    destroy = false
+  }
 }

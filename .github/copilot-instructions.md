@@ -289,7 +289,7 @@ dynamic "ingress_rule" {
 - Kubernetes: `http://service-name.homelab.svc.cluster.local:port`
 - Docker: `http://host.docker.internal:port`
 
-**Internal Services Pattern**: OAuth Worker is marked `internal = true` in `locals.tf` to skip DNS creation (manages its own domain via `cloudflare_workers_domain`).
+**Internal Services Pattern**: OAuth Worker is marked `internal = true` in `locals.tf` to skip DNS creation (manages its own domain via `cloudflare_workers_custom_domain`).
 
 ### OAuth Worker Pattern (Docker MCP Gateway)
 

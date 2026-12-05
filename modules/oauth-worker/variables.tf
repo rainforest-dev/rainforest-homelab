@@ -65,3 +65,27 @@ variable "n8n_mcp_token" {
   default     = ""
   sensitive   = true
 }
+
+variable "bundle_dir" {
+  description = "Directory, relative to the root module, holding the Worker bundle (index.js) that `wrangler deploy --dry-run --outdir` wrote"
+  type        = string
+  default     = "workers/oauth-gateway/dist"
+}
+
+variable "compatibility_date" {
+  description = "Workers runtime compatibility date; keep it equal to wrangler.jsonc so `wrangler dev` runs what is deployed"
+  type        = string
+  default     = "2025-03-10"
+}
+
+variable "kv_namespace_id" {
+  description = "ID of the OAUTH_KV namespace (grants and tokens); keep it equal to wrangler.jsonc"
+  type        = string
+  default     = "fcb86910d1474fe2b79f9466cb25025b"
+}
+
+variable "allowed_github_logins" {
+  description = "Comma-separated GitHub logins that may sign in (ALLOWED_GITHUB_LOGINS); keep it equal to wrangler.jsonc"
+  type        = string
+  default     = "rainforest-dev"
+}
