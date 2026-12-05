@@ -905,6 +905,7 @@ Postgres; n8n keeps using the old one.
    `kubectl -n homelab logs homelab-postgres-0 | tail -5` ends with
    `database system is ready to accept connections`.
 2. Stop n8n so nothing writes during the copy: `kubectl -n homelab scale deploy homelab-n8n --replicas=0`.
+   Stay clear of the nightly dump (`postgres-backup`, 11:15 Taiwan time).
 3. Copy everything, roles and passwords included:
    ```bash
    kubectl -n homelab exec homelab-postgres-0 -- sh -c \
@@ -921,6 +922,9 @@ Postgres; n8n keeps using the old one.
    ```
 5. Set `postgres_cutover = true` in `terraform.tfvars` and apply. n8n, its database job and the
    nightly `postgres-backup` now use `homelab-postgres`, and the apply starts n8n again.
+   The plan should change only the n8n Deployment, its `database_init` job (replaced) and status
+   ConfigMap, and the CronJob's `PGHOST`. Run it from the usual checkout: a worktree elsewhere
+   also plans every resource that holds an absolute path for replacement.
 6. Open n8n, check the workflows and one credential, and run the dump once:
    `kubectl -n homelab create job --from=cronjob/postgres-backup pg-dump-check`.
 
