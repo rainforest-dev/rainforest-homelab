@@ -1,9 +1,3 @@
-# Open WebUI Configuration
-variable "ollama_base_url" {
-  description = "Base URL for external Ollama instance (e.g., http://host.docker.internal:11434 for local Docker Desktop)"
-  type        = string
-  default     = "http://host.docker.internal:11434"
-}
 # Environment Configuration
 variable "environment" {
   description = "Environment name (dev, staging, prod)"
@@ -432,12 +426,6 @@ variable "alloy_kubeconfig_path" {
 }
 
 # Image Version Pinning
-variable "open_webui_image_version" {
-  description = "Open WebUI Docker image version"
-  type        = string
-  default     = "v0.11.4"
-}
-
 variable "cloudflared_version" {
   description = "cloudflared Docker image version"
   type        = string

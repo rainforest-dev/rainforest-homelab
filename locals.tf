@@ -5,15 +5,6 @@ locals {
     # Kubernetes services
 
     {
-      "open-webui" = {
-        hostname    = "open-webui"
-        service_url = "http://open-webui.homelab.svc.cluster.local:80"
-        enable_auth = true
-        type        = "kubernetes"
-      }
-    },
-
-    {
       n8n = {
         hostname    = "n8n"
         service_url = "http://homelab-n8n.homelab.svc.cluster.local:5678"

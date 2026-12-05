@@ -106,7 +106,6 @@ module "cloudflare_tunnel" {
 The module automatically creates ingress rules and DNS records for these services:
 
 - **homepage**: `https://homepage.yourdomain.com`
-- **open-webui**: `https://open-webui.yourdomain.com`
 - **flowise**: `https://flowise.yourdomain.com`
 - **n8n**: `https://n8n.yourdomain.com`
 - **minio**: `https://minio.yourdomain.com` (console)

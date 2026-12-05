@@ -106,18 +106,3 @@ locals {
     DB_POSTGRESDB_PASSWORD = module.postgresql_stack[0].postgres_password
   }
 }
-
-# Service modules can then use these configurations:
-module "open_webui_service" {
-  source = "../modules/open-webui"
-
-  # Service configuration
-  project_name = var.project_name
-  environment  = var.environment
-
-  # Database configuration from self-registered database
-  database_url = local.open_webui_database_url
-
-  # Wait for database to be ready
-  depends_on = [module.open_webui_database]
-}

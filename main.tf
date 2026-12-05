@@ -1,11 +1,4 @@
 # Random passwords for database services
-# Open WebUI password - DISABLED (using SQLite instead of PostgreSQL)
-# resource "random_password" "open_webui_password" {
-#   length  = 24
-#   special = true
-# }
-
-
 resource "random_password" "n8n_password" {
   length  = 24
   special = true
@@ -72,84 +65,6 @@ module "oauth_worker" {
   enable_n8n_mcp = var.enable_n8n_mcp
   n8n_mcp_token  = var.n8n_mcp_token
 }
-
-# Open WebUI Database - DISABLED (using SQLite instead of PostgreSQL)
-# module "open_webui_database" {
-#   count = 0  # Disabled - Open WebUI now uses SQLite
-#   
-#   source = "./modules/database-init"
-#   
-#   service_name      = "open-webui"
-#   database_name     = "open_webui_db"
-#   postgres_host     = module.postgresql[0].postgresql_host
-#   postgres_user     = module.postgresql[0].postgresql_username
-#   postgres_password = module.postgresql[0].postgres_password
-#   namespace         = "homelab"
-#   
-#   # Create service-specific user for better security
-#   service_user     = "open_webui_user"
-#   service_password = random_password.open_webui_password.result
-#   
-#   # Custom initialization SQL for Open WebUI
-#   init_sql = <<-SQL
-#     -- Create extensions for Open WebUI
-#     CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-#     -- Vector extension for embeddings (if available)
-#     CREATE EXTENSION IF NOT EXISTS "vector" SCHEMA public;
-#     
-#     -- Grant permissions for vector operations
-#     GRANT ALL ON SCHEMA public TO open_webui_user;
-#     
-#     -- Comment on database
-#     COMMENT ON DATABASE open_webui_db IS 'Open WebUI AI interface database';
-#   SQL
-#   
-#   force_recreate = "3"  # Clean database recreation after dropping DB
-#   
-#   depends_on = [module.postgresql]
-# }
-
-module "open-webui" {
-  source = "./modules/open-webui"
-
-  project_name       = var.project_name
-  namespace          = kubernetes_namespace.homelab.metadata[0].name
-  environment        = var.environment
-  cpu_limit          = "2"
-  memory_limit       = "1536Mi"
-  enable_persistence = var.enable_persistence
-  storage_size       = var.default_storage_size
-  ollama_enabled     = false
-  ollama_base_url    = var.ollama_base_url
-  chart_repository   = "https://helm.openwebui.com/"
-  chart_version      = "16.6.0" # Open WebUI 0.11.4. This, not image_version, sets the running version.
-
-  # Switch to Helm deployment with PostgreSQL database
-  deployment_type = "helm"
-  database_url    = "" # Use SQLite (default) instead of PostgreSQL to avoid migration bugs
-
-  # External storage configuration
-  use_external_storage  = true
-  external_storage_path = var.external_storage_path
-
-  # Whisper STT integration — use the INTERNAL address, not the public tunnel URL.
-  # whisper.<domain> is behind Cloudflare Access, which 302-redirects API calls to a
-  # login page; open-webui then fails to transcribe (same failure mode n8n's API hit).
-  # Both services run on this machine, so there is no reason to leave the LAN.
-  whisper_stt_url = "http://host.docker.internal:9090"
-  domain_suffix   = var.domain_suffix
-
-
-  # Image generation integration
-  image_gen_url     = var.enable_comfyui_adapter ? "https://image-gen.${var.domain_suffix}" : ""
-  image_gen_api_key = var.image_gen_api_key
-
-  # Only used when deployment_type = "docker". With "helm" the chart_version above decides the image.
-  image_version = var.open_webui_image_version
-
-  # No longer depends on PostgreSQL database - using SQLite
-}
-
 
 # PostgreSQL from the Docker Official Image, replacing the Bitnami chart above.
 # Both run until var.postgres_cutover is true and the data has been copied
