@@ -1,11 +1,9 @@
 data "cloudflare_zones" "domain" {
-  filter {
-    name = var.domain_suffix
-  }
+  name = var.domain_suffix
 }
 
 locals {
-  zone_id = data.cloudflare_zones.domain.zones[0].id
+  zone_id = data.cloudflare_zones.domain.result[0].id
   fqdn    = "${var.hostname}.${var.domain_suffix}"
 }
 
@@ -84,38 +82,51 @@ resource "random_password" "tunnel_secret" {
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared" "this" {
+  account_id    = var.cloudflare_account_id
+  name          = "${var.project_name}-memories-next"
+  tunnel_secret = base64encode(random_password.tunnel_secret.result)
+}
+
+data "cloudflare_zero_trust_tunnel_cloudflared_token" "this" {
   account_id = var.cloudflare_account_id
-  name       = "${var.project_name}-memories-next"
-  secret     = base64encode(random_password.tunnel_secret.result)
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.this.id
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared_config" "this" {
   account_id = var.cloudflare_account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.this.id
 
-  config {
-    ingress_rule {
-      hostname = local.fqdn
-      service  = "http://host.docker.internal:${var.external_port}"
-    }
-
-    ingress_rule {
-      service = "http_status:404"
-    }
+  config = {
+    ingress = [
+      {
+        hostname = local.fqdn
+        service  = "http://host.docker.internal:${var.external_port}"
+      },
+      {
+        hostname = null
+        service  = "http_status:404"
+      },
+    ]
   }
 }
 
-resource "cloudflare_record" "this" {
+moved {
+  from = cloudflare_record.this
+  to   = cloudflare_dns_record.this
+}
+
+resource "cloudflare_dns_record" "this" {
   zone_id = local.zone_id
-  name    = var.hostname
-  content = cloudflare_zero_trust_tunnel_cloudflared.this.cname
+  name    = local.fqdn
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.this.id}.cfargotunnel.com"
   type    = "CNAME"
   proxied = true
+  ttl     = 1
   comment = "Managed by Terraform - memories-next review tunnel"
 
   # The hostname must never resolve before Access guards it: the app mounts the
   # Photos library and notes.
-  depends_on = [cloudflare_zero_trust_access_policy.two_people]
+  depends_on = [cloudflare_zero_trust_access_application.this]
 }
 
 resource "cloudflare_zero_trust_access_application" "this" {
@@ -125,17 +136,20 @@ resource "cloudflare_zero_trust_access_application" "this" {
   type                      = "self_hosted"
   session_duration          = "24h"
   auto_redirect_to_identity = false
+
+  # v5 keeps the policy on the application; the v4 standalone one is dropped from state below.
+  policies = [{
+    name       = "Allow the two of us"
+    decision   = "allow"
+    precedence = 1
+    include    = [for e in var.allowed_emails : { email = { email = e } }]
+  }]
 }
 
-resource "cloudflare_zero_trust_access_policy" "two_people" {
-  application_id = cloudflare_zero_trust_access_application.this.id
-  zone_id        = local.zone_id
-  name           = "Allow the two of us"
-  precedence     = 1
-  decision       = "allow"
-
-  include {
-    email = var.allowed_emails
+removed {
+  from = cloudflare_zero_trust_access_policy.two_people
+  lifecycle {
+    destroy = false
   }
 }
 
@@ -154,7 +168,7 @@ resource "docker_container" "cloudflared" {
   memory_swap = -1
   command     = ["tunnel", "--no-autoupdate", "run"]
 
-  env = ["TUNNEL_TOKEN=${cloudflare_zero_trust_tunnel_cloudflared.this.tunnel_token}"]
+  env = ["TUNNEL_TOKEN=${data.cloudflare_zero_trust_tunnel_cloudflared_token.this.token}"]
 
   host {
     host = "host.docker.internal"
@@ -173,6 +187,6 @@ resource "docker_container" "cloudflared" {
   # Serve nothing until Access guards the hostname.
   depends_on = [
     cloudflare_zero_trust_tunnel_cloudflared_config.this,
-    cloudflare_zero_trust_access_policy.two_people,
+    cloudflare_zero_trust_access_application.this,
   ]
 }

@@ -260,41 +260,44 @@ The Docker MCP Gateway provides **remote Docker operations** via the Model Conte
 1. **OAuth-Protected (Recommended)**: `https://docker-mcp.rainforest.tools/mcp`
 2. **Local Development**: `http://localhost:3101/mcp` (bypasses authentication)
 
-### OAuth setup with Wrangler
+### OAuth setup
 
-The OAuth Worker is a Wrangler project in `workers/oauth-gateway/`. Wrangler deploys the Worker,
-its KV namespace binding and its secrets. Terraform does only one part: `modules/oauth-worker/`
-creates the `cloudflare_workers_domain` bindings that attach the Worker's custom domains, such as
-`docker-mcp.yourdomain.com`. Deploy the Worker first, then run Terraform.
+The OAuth Worker's code lives in `workers/oauth-gateway/`, and `modules/oauth-worker/` deploys it:
+Terraform uploads the bundle Wrangler builds, with its KV binding, variables, gateway secrets and
+custom domains such as `docker-mcp.yourdomain.com`. Only the GitHub OAuth secrets are set with
+Wrangler. Never `wrangler deploy` this Worker.
 
 1. Create a GitHub OAuth app with the callback URL `https://docker-mcp.yourdomain.com/callback`, and
    copy its client ID and secret.
 
 2. In `workers/oauth-gateway/`, install dependencies and create the KV namespace:
    ```bash
-   npm install
+   npm ci
    npx wrangler kv namespace create OAUTH_KV
    ```
-   Then edit `wrangler.jsonc`:
-   - set `account_id`, and put the new namespace ID in the `OAUTH_KV` binding
-   - set `GITHUB_CALLBACK_URL` and `ALLOWED_GITHUB_LOGINS` under `vars`; if
-     `ALLOWED_GITHUB_LOGINS` is empty, any GitHub account can sign in
-   - keep `name` as `<project_name>-oauth-gateway`, the Worker the Terraform bindings point at
+   Put the namespace ID in `wrangler.jsonc` and in `kv_namespace_id` of `module "oauth_worker"`,
+   and set `account_id` in `wrangler.jsonc`. `ALLOWED_GITHUB_LOGINS` (module variable
+   `allowed_github_logins`, and `vars` in `wrangler.jsonc`) limits who can sign in; empty lets any
+   GitHub account in.
 
-3. Set the secrets and deploy:
+3. Build the bundle and apply from the repo root. The Terraform API token needs
+   Workers Scripts:Edit and Workers Routes:Edit.
    ```bash
-   npx wrangler secret put GITHUB_CLIENT_ID
-   npx wrangler secret put GITHUB_CLIENT_SECRET
-   npx wrangler secret put COOKIE_ENCRYPTION_KEY   # any random string, e.g. openssl rand -hex 32
-   npm run deploy
-   ```
-
-4. From the repo root, create the custom domain bindings. The Terraform API token needs
-   Cloudflare Workers:Edit for this.
-   ```bash
+   (cd workers/oauth-gateway && npx wrangler deploy --dry-run --outdir dist)
    terraform plan
    terraform apply
    ```
+
+4. Set the GitHub secrets once the Worker exists. Later uploads carry them over:
+   ```bash
+   cd workers/oauth-gateway
+   npx wrangler secret put GITHUB_CLIENT_ID
+   npx wrangler secret put GITHUB_CLIENT_SECRET
+   npx wrangler secret put COOKIE_ENCRYPTION_KEY   # any random string, e.g. openssl rand -hex 32
+   ```
+   On a brand-new Worker the first upload fails with error 10057, because there is no earlier
+   version to inherit them from: create the Worker with `npx wrangler secret put` first (it
+   offers to), then apply.
 
 5. Point MCP clients at `https://docker-mcp.yourdomain.com/mcp`.
 
