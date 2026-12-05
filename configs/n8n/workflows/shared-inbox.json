@@ -320,7 +320,7 @@
       ],
       "parameters": {
         "operation": "write",
-        "fileName": "=/home/node/.n8n-files/inbox/memories/{{ $json.src }}",
+        "fileName": "=/home/node/.n8n-files/inbox/memories/{{ $json.src.replace(/^\\.+/, '_').replace(/(\\.[^.]*)?$/, '-' + $now.toFormat('yyyyMMddHHmmssSSS') + '$1') }}",
         "dataPropertyName": "data",
         "options": {}
       },
