@@ -46,6 +46,8 @@ resource "helm_release" "k8s_monitoring" {
       }
       node-exporter = {
         deploy = true
+        # Docker Desktop's VM root is not a shared mount, so HostToContainer fails to start.
+        hostRootFsMount = { mountPropagation = "None" }
         resources = {
           requests = { cpu = "10m", memory = "16Mi" }
           limits   = { cpu = "100m", memory = "64Mi" }

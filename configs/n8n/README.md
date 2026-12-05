@@ -221,7 +221,7 @@ One inbox for every target:
 |---|---|---|
 | `bujo` | `Inbox/bujo/<notebook>/` | personal-notebook `POST /notebooks/api/inbox/bujo` (needs `NOTEBOOK_INBOX_SECRET`) |
 | `voice` | `Inbox/voice/` (and the legacy T7 `voice-inbox/`) | Whisper, then an Obsidian note in `Voice memos/` |
-| `memories` | `Inbox/memories/` | not n8n: the `memories-auto-import` launchd job watches it |
+| `memories` | `Inbox/memories/` | `memories-auto-import` launchd job watches `Inbox/memories/`; webhook uploads to `/inbox/memories` write the file into `Inbox/memories/` so `WatchPaths` triggers the import immediately |
 
 **Upload instead of a folder:** `POST http://<MAC_MINI_IP>:5678/webhook/inbox-upload-0001/inbox/<target>`,
 multipart, one file per request, plus `notebook` for bujo, with the header
