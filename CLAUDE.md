@@ -316,9 +316,9 @@ kubectl logs -n homelab -l app=cloudflared --tail=100 | grep -o "Updated to new 
 - **Domain Restrictions**: Limit access by email domain or specific addresses
 - **Access Policies**: Granular control per service
 
-## Docker MCP Gateway (n8n, Grafana, and more)
+## Docker MCP Gateway (Grafana, GitHub, and more)
 
-The Docker MCP Gateway aggregates many MCP servers (n8n, Grafana, GitHub, Obsidian,
+The Docker MCP Gateway aggregates many MCP servers (Grafana, GitHub, Obsidian,
 Notion, memory, terraform, …) behind one SSE endpoint, exposed at
 `https://docker-mcp.rainforest.tools` via the Cloudflare Tunnel + OAuth Worker.
 
@@ -414,11 +414,9 @@ Config values live in the `default` profile; secrets live in the Keychain:
 ```bash
 # Config (non-secret) — profile
 docker mcp profile config default --set grafana.url=http://<PI_IP>:30080
-docker mcp profile config default --set n8n.api_url=http://host.docker.internal:5678
 
 # Secrets — Keychain (value from stdin, never echoed)
 printf '<grafana-viewer-token>' | docker mcp secret set grafana.api_key
-printf '<n8n-api-key>'          | docker mcp secret set n8n.api_key
 
 # Inspect (secrets show as redacted / not printed)
 docker mcp profile config default --get-all
@@ -429,19 +427,25 @@ Verify a server end-to-end (host CLI reads the same profile + Keychain):
 
 ```bash
 docker mcp tools call --gateway-arg="--servers=grafana" list_datasources
-docker mcp tools call --gateway-arg="--servers=n8n" --gateway-arg="--config=<url-only.yaml>" n8n_list_workflows
 ```
 
-### n8n specifics — bypassing Cloudflare Access
+### n8n is not in the gateway
 
-n8n runs in Kubernetes. Its public URL (`n8n.rainforest.tools`) sits behind Cloudflare
-Access, which 302-redirects `/api/v1/*` to a login page — `n8n-mcp` parses that HTML as
-JSON and fails (`response is not an object`). The fix: the `homelab-n8n` Service is
-`type = LoadBalancer` (`modules/n8n/main.tf`), so Docker Desktop binds it on the host at
-`localhost:5678`. The gateway reaches it via `host.docker.internal:5678`, staying
-Mac-local and never touching Cloudflare. The public UI keeps its Zero Trust protection.
-`n8n_health_check` returns `ok` even when auth is broken (`/healthz` is outside Access) —
-only an authenticated call like `n8n_list_workflows` proves the token works.
+The catalog `n8n` server (n8n-mcp) was removed from the `default` profile on 2026-12-05: it could
+not create workflows (a Zod 4 bug), and the official n8n MCP (see "n8n MCP (official, behind the
+OAuth Worker)") replaces it. Its `n8n.api_url` config and `n8n.api_key` Keychain secret went with
+it. The `homelab-n8n` Service stays `type = LoadBalancer`: LAN webhooks (`ha-events`,
+`inbox-upload`, `home-query`) and `memories-auto-import` reach n8n on the Mac's port 5678.
+
+How it was removed (to redo on a rebuilt Mac, or to check):
+
+```bash
+docker mcp profile server remove default --name n8n
+docker mcp profile tools default --enable memory.search_nodes
+docker mcp secret rm n8n.api_key
+launchctl kickstart -k gui/$(id -u)/com.homelab.docker-mcp-gateway
+docker mcp profile show default    # n8n is gone; memory lists search_nodes
+```
 
 ### Grafana specifics
 
@@ -519,7 +523,7 @@ pkill -f 'L 16443:127.0.0.1:6443'; rm -f /tmp/k3s.kubeconfig
 
 The iCloud `Inbox/` folder (`inbox_host_path`) is the only iCloud path mounted into n8n; the
 `shared-inbox` workflow routes `Inbox/bujo` and `Inbox/voice`, and `Inbox/memories` is the
-memories auto-import drop folder. Agents reach it through the existing `n8n` gateway server;
+memories auto-import drop folder. Agents reach it through the official n8n MCP;
 there is no inbox-specific MCP server. See `configs/n8n/README.md` (`shared-inbox.json`).
 
 `shared-inbox` runs every 2 minutes and its file nodes store every file they read as n8n binary
@@ -542,14 +546,15 @@ The live workflow is not deployed from git: compare it with
 ### Gotcha: tool-name collisions
 
 The managed gateway refuses to start on a tool-name collision (older gateway versions
-silently deduped). `memory` and `n8n` both expose `search_nodes`. Resolved by disabling
-one: `docker mcp profile tools default --disable memory.search_nodes` (n8n's is kept —
-it's core to workflow building). A `--dry-run` does NOT surface this — the collision
+silently deduped). `memory` and the old catalog `n8n` server both exposed `search_nodes`, which
+was worked around by disabling `memory.search_nodes`; with `n8n` removed (2026-12-05) that is
+re-enabled. If two servers collide again, disable one tool with
+`docker mcp profile tools default --disable <server>.<tool>`. A `--dry-run` does NOT surface this — the collision
 check runs at "loading configuration", after tool listing.
 
 ### Adding a new MCP server that needs config or secrets
 
-Recipe for any catalog server (n8n and Grafana were done exactly this way):
+Recipe for any catalog server (Grafana was done exactly this way):
 
 **1. Find out what it needs.** Two reliable ways to see a server's `config` (non-secret)
 and `secrets` keys:
@@ -780,8 +785,8 @@ header passes through, which n8n needs (`MCP-Protocol-Version`, `Mcp-Method`, `M
   `N8N_MCP_TOKEN` answers 503.
 - **Scope:** n8n only exposes workflows you opt in per workflow (or with "MCP access for new
   workflows"). Narrow "Allowed callback URLs" from All while you are there.
-- The older catalog `n8n` server in the Docker MCP gateway (n8n-mcp 2.22.17) still reads
-  workflows but cannot create them (a Zod 4 bug); prefer this one for building.
+- This is the only n8n MCP. The older catalog `n8n` server in the Docker MCP gateway
+  (n8n-mcp 2.22.17, could not create workflows) was removed on 2026-12-05.
 
 ## Object storage: MinIO to Garage
 
