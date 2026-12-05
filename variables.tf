@@ -431,12 +431,6 @@ variable "alloy_kubeconfig_path" {
   default     = "/Users/rainforest/.kube/config"
 }
 
-variable "teleport_storage_path" {
-  description = "Host path for Teleport data persistence. Must be on a filesystem that supports Unix sockets (APFS/ext4). Cannot use the Samsung T7 (exFAT) because Teleport v15.5+ SQLite WAL mode requires Unix socket support."
-  type        = string
-  default     = "/Users/rainforest/.homelab"
-}
-
 # Image Version Pinning
 variable "open_webui_image_version" {
   description = "Open WebUI Docker image version"
