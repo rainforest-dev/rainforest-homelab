@@ -124,7 +124,62 @@ resource "docker_container" "open_webui" {
   }
 }
 
-# Helm deployment (legacy/fallback)
+# The data volume on the T7, like n8n's and Postgres's: a PVC from the Docker Desktop
+# provisioner lives inside the VM disk, which a Kubernetes reset empties.
+resource "kubernetes_persistent_volume" "open_webui" {
+  count = var.deployment_type == "helm" && var.use_external_storage ? 1 : 0
+
+  metadata {
+    name = "${var.project_name}-open-webui-pv"
+    labels = {
+      app     = "open-webui"
+      project = var.project_name
+    }
+  }
+
+  spec {
+    capacity = {
+      storage = var.storage_size
+    }
+    access_modes                     = ["ReadWriteOnce"]
+    storage_class_name               = "manual"
+    persistent_volume_reclaim_policy = "Retain"
+
+    persistent_volume_source {
+      host_path {
+        path = "${var.external_storage_path}/open-webui"
+        type = "DirectoryOrCreate"
+      }
+    }
+  }
+}
+
+resource "kubernetes_persistent_volume_claim" "open_webui" {
+  count = var.deployment_type == "helm" && var.use_external_storage ? 1 : 0
+
+  metadata {
+    name      = "${var.project_name}-open-webui-pvc"
+    namespace = var.namespace
+    labels = {
+      app     = "open-webui"
+      project = var.project_name
+    }
+  }
+
+  spec {
+    access_modes       = ["ReadWriteOnce"]
+    storage_class_name = "manual"
+    volume_name        = kubernetes_persistent_volume.open_webui[0].metadata[0].name
+
+    resources {
+      requests = {
+        storage = var.storage_size
+      }
+    }
+  }
+}
+
+# Helm deployment
 resource "helm_release" "open-webui" {
   count = var.deployment_type == "helm" ? 1 : 0
 
@@ -138,9 +193,9 @@ resource "helm_release" "open-webui" {
   values = [
     yamlencode({
       # Chart 10.x named every object after the chart ("open-webui"), chart 11+ after
-      # fullnameOverride. Keeping the old names keeps the live PVCs open-webui and
-      # open-webui-pipelines (webui.db lives there, reclaimPolicy Delete): any other
-      # name makes Helm delete them on upgrade.
+      # fullnameOverride. Keeping the old names keeps the chart's PVC open-webui-pipelines
+      # (empty, reclaimPolicy Delete): any other name makes Helm delete it on upgrade. The
+      # data itself is on the manual PV above when use_external_storage is on.
       fullnameOverride = "open-webui"
 
       pipelines = {
@@ -218,33 +273,18 @@ resource "helm_release" "open-webui" {
         }
       }
 
-      # Persistence configuration
-      persistence = var.use_external_storage ? {
-        enabled       = false # Disable helm persistence when using external storage
-        existingClaim = ""    # No existing claim
-        storageClass  = ""    # No storage class
-        } : {
-        enabled = var.enable_persistence
-        size    = var.storage_size
+      # Persistence: with external storage, the manual PV below (a hostPath on the T7) through
+      # the chart's documented `persistence.existingClaim`. Both branches have the same
+      # attribute types on purpose: a ternary between differently shaped objects is unified to
+      # strings, and the chart reads enabled: "false" as true. The chart has no
+      # extraVolumes/extraVolumeMounts values, so the hostPath that used to be passed that way
+      # was ignored and the data stayed on a PVC inside the Docker VM (emptied by the
+      # 2026-12-04 Kubernetes reset).
+      persistence = {
+        enabled       = var.use_external_storage ? true : var.enable_persistence
+        existingClaim = var.use_external_storage ? kubernetes_persistent_volume_claim.open_webui[0].metadata[0].name : ""
+        size          = var.storage_size
       }
-
-      # External storage configuration
-      extraVolumes = var.use_external_storage ? [
-        {
-          name = "external-storage"
-          hostPath = {
-            path = "${var.external_storage_path}/open-webui"
-            type = "DirectoryOrCreate"
-          }
-        }
-      ] : []
-
-      extraVolumeMounts = var.use_external_storage ? [
-        {
-          name      = "external-storage"
-          mountPath = "/app/backend/data"
-        }
-      ] : []
     })
   ]
 }

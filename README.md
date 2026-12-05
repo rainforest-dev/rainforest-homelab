@@ -388,13 +388,13 @@ kubectl port-forward -n homelab -l app=cloudflared 2000:2000
 docker volume ls --filter label=project=homelab
 
 # Inspect a specific volume
-docker volume inspect homelab-calibre-web-config
+docker volume inspect homelab-personal-calibre-app-data
 
 # Backup a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar czf /backup/calibre-config-backup.tar.gz -C /data .
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar czf /backup/calibre-backup.tar.gz -C /data .
 
 # Restore a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-config-backup.tar.gz -C /data
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-backup.tar.gz -C /data
 ```
 
 ### PostgreSQL
@@ -451,16 +451,15 @@ mc ls homelab/
     ├── volume-management/     # Docker volume management
     ├── cloudflare-tunnel/     # Cloudflare Tunnel for external access
     ├── postgresql/           # PostgreSQL database
-    ├── minio/                # MinIO S3-compatible object storage
-    ├── calibre-web/          # Calibre Web ebook server
+    ├── garage/               # Garage S3 object storage for the backups
+    ├── minio/                # MinIO (being retired, replaced by Garage)
+    ├── personal-calibre/     # Ebook library
+    ├── personal-notebook/    # Notebook app
+    ├── library-hall/         # Library front page
     ├── open-webui/           # Open WebUI interface
-    ├── flowise/              # Flowise AI workflows
     ├── n8n/                  # n8n automation
-    ├── homepage/             # Homepage dashboard
-    ├── openspeedtest/        # Network speed testing
-    ├── traefik/              # Legacy Traefik ingress (disabled)
-    ├── coredns/              # Legacy CoreDNS (disabled)
-    └── nfs-persistence/      # NFS storage (disabled)
+    ├── teleport/             # Teleport access
+    └── ...                   # see modules/ and CLAUDE.md for the rest
 ```
 
 ### Module layout

@@ -113,6 +113,7 @@ module "open-webui" {
   source = "./modules/open-webui"
 
   project_name       = var.project_name
+  namespace          = kubernetes_namespace.homelab.metadata[0].name
   environment        = var.environment
   cpu_limit          = "2"
   memory_limit       = "1536Mi"
@@ -506,7 +507,10 @@ module "teleport" {
   teleport_version        = "18.11.9" # one major per apply (see modules/teleport/README.md)
   memory_limit            = "1Gi"
   storage_size            = "10Gi"
-  use_external_storage    = false # exFAT on Samsung T7 doesn't support Unix sockets needed by Teleport v15.5+
+  # On the T7 (case-sensitive APFS). Unix sockets, flock and fsync were tested on a T7
+  # hostPath on 2026-12-05. A chart-made PVC lives inside the Docker VM disk instead, and the
+  # 2026-12-04 Kubernetes reset emptied it.
+  use_external_storage    = true
   external_storage_path   = var.external_storage_path
 
   # Cloudflare's free plan serves HiNet from San Jose, so every Teleport hop

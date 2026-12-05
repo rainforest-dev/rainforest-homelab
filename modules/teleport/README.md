@@ -117,8 +117,10 @@ kubectl exec -n homelab deploy/homelab-teleport-auth -- tctl status
 tsh login --proxy=tp.rainforest.tools --user=rainforest
 ```
 
-Back up the auth data first. The PVC is on internal disk (see `use_external_storage`) and is
-the only copy of the cluster CA, users and MFA devices, and Teleport cannot be downgraded:
+Back up the auth data first. With `use_external_storage = true` (the root module's setting) it is
+a hostPath PV on the T7 at `<external_storage_path>/teleport`, which the NAS copy of
+`homelab-data` covers but no backup bucket does. It holds the cluster CA, users and MFA devices,
+and Teleport cannot be downgraded:
 
 ```bash
 B=~/Backups/teleport/$(date +%F); mkdir -p "$B" && chmod 700 "$B"
@@ -168,8 +170,8 @@ upgrade the Mac's agent and `tsh`.
 | `teleport_version` | Helm chart version | `15.4.22` |
 | `memory_limit` | Memory limit | `1Gi` |
 | `storage_size` | PV size for session data | `10Gi` |
-| `use_external_storage` | Use host path PV | `false` |
-| `external_storage_path` | Host path for PV | `/var/lib/teleport` |
+| `use_external_storage` | Use a hostPath PV at `<external_storage_path>/teleport` (the root module sets `true`: the T7) | `false` |
+| `external_storage_path` | Parent directory for the hostPath PV | `/var/lib/teleport` |
 | `direct_access` | Expose the proxy on host port 443 (LoadBalancer) | `false` |
 | `cert_manager_issuer_name` | cert-manager issuer for the proxy cert; empty = self-signed | `""` |
 | `cert_manager_issuer_kind` | `Issuer` or `ClusterIssuer` | `ClusterIssuer` |

@@ -50,10 +50,10 @@
         release_name: homelab-n8n
         terraform_module: n8n
         
-      calibre-web:
+      personal-calibre:
         type: docker
-        image: lscr.io/linuxserver/calibre-web
-        terraform_module: calibre-web
+        image: ghcr.io/rainforest-dev/personal-calibre
+        terraform_module: personal-calibre
 
   tasks:
     # ===================

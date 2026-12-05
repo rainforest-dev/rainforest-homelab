@@ -40,7 +40,7 @@ case "${1:-check}" in
         echo "  - homepage"
         echo "  - postgresql"
         echo "  - n8n"
-        echo "  - calibre-web"
+        echo "  - personal-calibre"
         echo ""
         echo "Examples:"
         echo "  ./upgrade               # Check what needs upgrading"
