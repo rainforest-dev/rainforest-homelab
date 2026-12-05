@@ -3,6 +3,11 @@ output "container_name" {
   value       = docker_container.pomodoro.name
 }
 
+output "volume_name" {
+  description = "Docker volume holding the app's data"
+  value       = docker_volume.data.name
+}
+
 output "external_port" {
   description = "Host port the app is listening on"
   value       = var.external_port

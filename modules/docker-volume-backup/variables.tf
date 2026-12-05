@@ -37,6 +37,18 @@ variable "s3_secret_key" {
   sensitive = true
 }
 
+variable "extra_volumes" {
+  description = "More Docker volumes to back up, as backup subfolder name => volume name"
+  type        = map(string)
+  default     = {}
+}
+
+variable "extra_host_paths" {
+  description = "Host directories to back up, as backup subfolder name => absolute path"
+  type        = map(string)
+  default     = {}
+}
+
 variable "postgres_dump_host_path" {
   description = "Host dir where the pg_dumpall CronJob writes; mounted read-only and shipped with the volumes"
   type        = string

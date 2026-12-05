@@ -62,6 +62,25 @@ resource "docker_container" "backup" {
     read_only      = true
   }
 
+  # Volumes and host directories of apps that are enabled or not per tfvars (pomodoro,
+  # memories), passed in by the root module.
+  dynamic "volumes" {
+    for_each = var.extra_volumes
+    content {
+      volume_name    = volumes.value
+      container_path = "/backup/${volumes.key}"
+      read_only      = true
+    }
+  }
+  dynamic "volumes" {
+    for_each = var.extra_host_paths
+    content {
+      host_path      = volumes.value
+      container_path = "/backup/${volumes.key}"
+      read_only      = true
+    }
+  }
+
   # Postgres logical dumps (all n8n/flowise data) produced by the postgres-backup CronJob.
   volumes {
     host_path      = var.postgres_dump_host_path

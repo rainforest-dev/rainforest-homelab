@@ -661,6 +661,17 @@ module "docker_volume_backup" {
   s3_access_key           = module.garage.access_key
   s3_secret_key           = module.garage.secret_key
   postgres_dump_host_path = "${var.external_storage_path}/postgres-backups"
+
+  # Bambii Focus's data, and the memories album's own data: the timeline and the LINE and
+  # Slack exports under memories_data_dir, and the review build's orbs. The Photos library and
+  # the Obsidian day notes are not here: iCloud already keeps them.
+  extra_volumes = {
+    pomodoro = module.pomodoro.volume_name
+  }
+  extra_host_paths = merge(
+    var.enable_personal_memories ? { "personal-memories" = var.memories_data_dir } : {},
+    var.enable_memories_next ? { "memories-next" = var.memories_next_v2_dir } : {},
+  )
 }
 
 # Mirrors the Garage buckets onto the T7 as plain files so Synology Drive Client carries the
