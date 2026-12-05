@@ -69,7 +69,10 @@ resource "kubernetes_cron_job_v1" "sync" {
                       continue
                     fi
                     echo "SYNC $b"
-                    rclone sync "src:$b" "/t7/$b" --max-delete ${var.max_delete} --stats-one-line -v || rc=1
+                    # --modify-window: the T7 through Docker's file sharing keeps whole seconds and
+                    # Garage keeps milliseconds, so without it every run re-copies every
+                    # multipart object (no MD5 to fall back on), about 7 GiB a night.
+                    rclone sync "src:$b" "/t7/$b" --modify-window 1s --max-delete ${var.max_delete} --stats-one-line -v || rc=1
                   done
                   echo "sync finished rc=$rc"
                   exit $rc

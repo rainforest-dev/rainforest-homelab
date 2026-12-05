@@ -9,7 +9,7 @@ on the T7 at `homelab-data/garage/`. The buckets and the one shared key are crea
 |---|---|
 | `velero` | Entire Pi k3s cluster (Velero, daily 02:00) |
 | `pi5-docker-backup` | Pi Docker volumes (HA, Pi-hole, Music Assistant, homebridge…), nightly 03:00, prefix `pi5/` |
-| `mac-docker-backup` | Mac Docker volumes (calibre, notebook, rss-manager) + Postgres dump, nightly 03:30, prefix `mac/` |
+| `mac-docker-backup` | Mac Docker volumes (calibre, notebook) + Postgres dump, nightly 03:30, prefix `mac/` |
 | `default` | Unused so far |
 
 > **2026-07 outage:** MinIO was reinstalled and lost its buckets, and every Velero and
@@ -36,6 +36,26 @@ Three deliberate properties:
   until something is put in it.
 - **`--max-delete 100`.** One run cannot remove more than that from a bucket's mirror; a run
   that wants to fails, and `backup-monitor` then reports the stale copy.
+- **`--modify-window 1s`.** The T7 keeps whole seconds through Docker's file sharing and Garage
+  keeps milliseconds. Without the window every run saw every file as changed and re-copied the
+  multipart ones, about 7 GiB a night. Size and modification time are still compared, so this
+  does not catch a file corrupted in place on the T7; `rclone check --download` does.
+
+## What is not backed up
+
+Measured in the 2026-12-05 drill. None of these is in a bucket:
+
+| Data | Where it lives | Copy today |
+|---|---|---|
+| `terraform.tfstate`, `terraform.tfvars` (holds `n8n_encryption_key`) | repo checkout, internal disk | none |
+| Teleport and Open WebUI volumes | hostpath PVs inside the Docker VM disk (`/var/lib/k8s-pvs`) | none; a Kubernetes reset empties them (2026-12-04) |
+| personal-memories, memories-next | `~/.local/share/memories*`, internal disk | none |
+| n8n data directory | T7 `homelab-data/n8n` | NAS only (Synology) |
+| Garage's own store, Hermes backups | T7 `homelab-data/` | NAS only (Synology) |
+| pomodoro data, whisper models | Docker volumes | none (models re-download) |
+
+A lost `terraform.tfstate` means importing every resource again, and a lost
+`n8n_encryption_key` makes n8n's stored credentials unreadable.
 
 ## Monitoring — how you find out when a backup stops
 
@@ -57,8 +77,11 @@ The Garage key comes from Terraform, never from a file in this repo. rclone runs
 image, with the remote passed as environment variables:
 
 ```bash
-cd ~/Repositories/rainforest-homelab
-GK=$(terraform output -raw garage_access_key); GS=$(terraform output -raw garage_secret_key)
+H=~/Repositories/rainforest-homelab
+GK=$(terraform -chdir=$H output -raw garage_access_key); GS=$(terraform -chdir=$H output -raw garage_secret_key)
+# A scratch directory outside the repo: the repo is public, and an archive left in it could
+# be committed by accident.
+mkdir -p /tmp/restore && cd /tmp/restore
 rc() { docker run --rm -v "$PWD":/w -w /w \
   -e RCLONE_CONFIG_G_TYPE=s3 -e RCLONE_CONFIG_G_PROVIDER=Other -e RCLONE_CONFIG_G_REGION=garage \
   -e RCLONE_CONFIG_G_FORCE_PATH_STYLE=true -e RCLONE_CONFIG_G_ENDPOINT=http://host.docker.internal:9002 \
@@ -70,7 +93,7 @@ rc lsd g:
 If Garage itself is gone, the same archives are plain files on the T7 under
 `homelab-data/minio-backup/<bucket>/`, and on the NAS.
 
-## Restore a Mac Docker volume (proven with MinIO 2026-07-27; repeat on Garage)
+## Restore a Mac Docker volume (proven on Garage 2026-12-05)
 
 ```bash
 # 1. Download the newest Mac archive
@@ -84,10 +107,11 @@ docker run --rm -v restore-test:/out -v "$PWD":/in alpine \
 
 # Verify the app's database files are present. To restore for real, extract into the live
 # volume (stop the app container first). The subtrees are backup/personal-calibre,
-# backup/personal-notebook, backup/rss-manager and backup/postgres.
+# backup/personal-notebook and backup/postgres. backup/rss-manager is in the archive and
+# empty: the reading-room container no longer mounts that volume and keeps no state.
 ```
 
-## Restore the Postgres database (proven 2026-07-27)
+## Restore the Postgres database (proven 2026-12-05)
 
 The nightly `pg_dumpall` is inside every Mac archive at `backup/postgres/pg_dumpall-*.sql.gz`
 and also on the T7 at `/Volumes/Samsung T7 Touch/homelab-data/postgres-backups/`.
@@ -97,6 +121,7 @@ and also on the T7 at `/Volumes/Samsung T7 Touch/homelab-data/postgres-backups/`
 DUMP=$(ls -1t "/Volumes/Samsung T7 Touch/homelab-data/postgres-backups/"/pg_dumpall-*.sql.gz | head -1)
 docker run -d --name pg-restore-test -e POSTGRES_PASSWORD=x postgres:16-alpine
 until docker exec pg-restore-test pg_isready -U postgres; do sleep 2; done
+# Prints one expected error, `role "postgres" already exists`: pg_dumpall includes the role.
 gzip -dc "$DUMP" | docker exec -i pg-restore-test psql -U postgres
 docker exec pg-restore-test psql -U postgres -d n8n_db -tAc 'select count(*) from workflow_entity;'
 docker rm -f pg-restore-test
@@ -106,10 +131,42 @@ docker rm -f pg-restore-test
 #     sh -c 'PGPASSWORD=$POSTGRES_PASSWORD psql -U postgres'
 ```
 
-## Verified restore drill — 2026-07-27
+## Restore a Pi Docker volume
 
-- `calibre-web-config` restored → `app.db`, `client_secrets.json`, `gdrive.db` present.
-- Postgres dump restored into a throwaway DB → all 7 n8n workflows recovered by name.
+The Pi's archive has `backup/homeassistant`, `backup/homebridge`, `backup/music_assistant`,
+`backup/pihole`, `backup/pihole_dnsmasq` and `backup/host-snapshots` (Grafana's `grafana.db`).
+
+```bash
+KEY=$(rc lsf g:pi5-docker-backup/pi5/ | sort | tail -1)
+rc copyto "g:pi5-docker-backup/pi5/$KEY" /w/pi5.tar.gz
+tar xzf pi5.tar.gz backup/homeassistant      # then copy into the volume on the Pi
+```
+
+## Restore from Velero (Pi k3s)
+
+Drill a restore into a scratch namespace, which touches nothing live:
+
+```bash
+velero backup get
+velero restore create drill --from-backup <backup> \
+  --namespace-mappings default:restore-drill --exclude-resources nodes,events
+velero restore describe drill          # Completed; one clusterIP warning is normal
+kubectl delete namespace restore-drill && velero restore delete drill --confirm
+```
+
+## Verified restore drill — 2026-12-05 (first on Garage)
+
+- Postgres: the newest dump restored into a throwaway `postgres:16-alpine` in 5 s. All four
+  databases present; n8n `workflow_entity` 11 and credentials 5, equal to live.
+- Mac archive (91 MB): download and extract about 1 s each. Calibre and notebook databases pass
+  `integrity_check`; 4 notebooks and 110 pages, equal to live.
+- Pi archive (967 MB): download 6 s, extract 28 s. Home Assistant's config and database and
+  Grafana's `grafana.db` pass `quick_check`.
+- Velero: a restore into a scratch namespace completed in 4 s, 6 of 6 items.
+- T7 mirror against Garage with `rclone check --one-way`: 0 differences in all three buckets.
+
+Fetching the data takes under a minute. A real restore is spent stopping services, copying
+back and checking.
 
 Re-run this drill after any change to the backup pipeline. **A backup is not "done" until its
 restore has been demonstrated.**

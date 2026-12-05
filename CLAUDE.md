@@ -861,7 +861,7 @@ Mac:
    changes key and region anyway, so moving ports buys nothing and would race MinIO's
    LoadBalancer for `:9000`): the Mac's docker-volume-backup and `backup-t7-sync` (formerly
    `minio-t7-sync`; `mc mirror` replaced by `rclone sync` with the empty-source guard and
-   `--max-delete`), and the Pi's Velero (BSL and VSL region `garage`) and docker-volume-backup in
+   `--max-delete` and `--modify-window 1s`: the T7 keeps whole seconds, Garage milliseconds), and the Pi's Velero (BSL and VSL region `garage`) and docker-volume-backup in
    `rainforest-iot` (new endpoint port and key in its tfvars). `backup-monitor` only reads files
    on the T7 and did not change. Tested 2026-12-04: offen v2.43.0 uploads to Garage with no
    region setting, and Velero 1.18 with the AWS plugin 1.14.1 needs `region: garage` and
