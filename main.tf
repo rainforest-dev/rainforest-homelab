@@ -584,6 +584,15 @@ module "grafana_alloy" {
   log_opts                    = {}
 }
 
+# Cluster metrics for this Mac's Kubernetes (kube-state-metrics, kubelet, cAdvisor, the
+# Docker Desktop VM's node-exporter), pushed to the Pi's Prometheus with cluster="rainforest-mini".
+module "k8s_monitoring" {
+  source     = "./modules/k8s-monitoring"
+  depends_on = [kubernetes_namespace.homelab]
+
+  prometheus_remote_write_url = "http://${var.raspberry_pi_ip}:30090/api/v1/write"
+}
+
 module "windows_alloy" {
   count  = var.enable_windows_monitoring ? 1 : 0
   source = "./modules/windows-alloy"
