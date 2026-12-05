@@ -37,6 +37,7 @@ resource "docker_container" "comfyui_adapter" {
   ports {
     internal = 7860
     external = var.external_port
+    ip       = var.bind_ip
   }
 
   env = compact([

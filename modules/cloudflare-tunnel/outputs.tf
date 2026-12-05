@@ -5,7 +5,7 @@ output "tunnel_id" {
 
 output "tunnel_cname" {
   description = "Cloudflare Tunnel CNAME"
-  value       = cloudflare_zero_trust_tunnel_cloudflared.homelab.cname
+  value       = "${cloudflare_zero_trust_tunnel_cloudflared.homelab.id}.cfargotunnel.com"
 }
 
 output "zone_id" {
@@ -31,13 +31,6 @@ output "zero_trust_applications" {
   }
 }
 
-output "zero_trust_policies" {
-  description = "Zero Trust access policy IDs"
-  value = {
-    for k, v in cloudflare_zero_trust_access_policy.email_policy : k => v.id
-  }
-}
-
 output "service_auth_client_id" {
   description = "Client ID of the service token guarding service_auth_only hostnames"
   value       = one(cloudflare_zero_trust_access_service_token.service_auth[*].client_id)
@@ -52,6 +45,6 @@ output "service_auth_client_secret" {
 output "dns_records" {
   description = "DNS record IDs created for services"
   value = {
-    for k, v in cloudflare_record.services : k => v.id
+    for k, v in cloudflare_dns_record.services : k => v.id
   }
 }

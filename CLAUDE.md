@@ -316,9 +316,9 @@ kubectl logs -n homelab -l app=cloudflared --tail=100 | grep -o "Updated to new 
 - **Domain Restrictions**: Limit access by email domain or specific addresses
 - **Access Policies**: Granular control per service
 
-## Docker MCP Gateway (n8n, Grafana, and more)
+## Docker MCP Gateway (Grafana, GitHub, and more)
 
-The Docker MCP Gateway aggregates many MCP servers (n8n, Grafana, GitHub, Obsidian,
+The Docker MCP Gateway aggregates many MCP servers (Grafana, GitHub, Obsidian,
 Notion, memory, terraform, …) behind one SSE endpoint, exposed at
 `https://docker-mcp.rainforest.tools` via the Cloudflare Tunnel + OAuth Worker.
 
@@ -414,11 +414,9 @@ Config values live in the `default` profile; secrets live in the Keychain:
 ```bash
 # Config (non-secret) — profile
 docker mcp profile config default --set grafana.url=http://<PI_IP>:30080
-docker mcp profile config default --set n8n.api_url=http://host.docker.internal:5678
 
 # Secrets — Keychain (value from stdin, never echoed)
 printf '<grafana-viewer-token>' | docker mcp secret set grafana.api_key
-printf '<n8n-api-key>'          | docker mcp secret set n8n.api_key
 
 # Inspect (secrets show as redacted / not printed)
 docker mcp profile config default --get-all
@@ -429,19 +427,25 @@ Verify a server end-to-end (host CLI reads the same profile + Keychain):
 
 ```bash
 docker mcp tools call --gateway-arg="--servers=grafana" list_datasources
-docker mcp tools call --gateway-arg="--servers=n8n" --gateway-arg="--config=<url-only.yaml>" n8n_list_workflows
 ```
 
-### n8n specifics — bypassing Cloudflare Access
+### n8n is not in the gateway
 
-n8n runs in Kubernetes. Its public URL (`n8n.rainforest.tools`) sits behind Cloudflare
-Access, which 302-redirects `/api/v1/*` to a login page — `n8n-mcp` parses that HTML as
-JSON and fails (`response is not an object`). The fix: the `homelab-n8n` Service is
-`type = LoadBalancer` (`modules/n8n/main.tf`), so Docker Desktop binds it on the host at
-`localhost:5678`. The gateway reaches it via `host.docker.internal:5678`, staying
-Mac-local and never touching Cloudflare. The public UI keeps its Zero Trust protection.
-`n8n_health_check` returns `ok` even when auth is broken (`/healthz` is outside Access) —
-only an authenticated call like `n8n_list_workflows` proves the token works.
+The catalog `n8n` server (n8n-mcp) was removed from the `default` profile on 2026-12-05: it could
+not create workflows (a Zod 4 bug), and the official n8n MCP (see "n8n MCP (official, behind the
+OAuth Worker)") replaces it. Its `n8n.api_url` config and `n8n.api_key` Keychain secret went with
+it. The `homelab-n8n` Service stays `type = LoadBalancer`: LAN webhooks (`ha-events`,
+`inbox-upload`, `home-query`) and `memories-auto-import` reach n8n on the Mac's port 5678.
+
+How it was removed (to redo on a rebuilt Mac, or to check):
+
+```bash
+docker mcp profile server remove default --name n8n
+docker mcp profile tools default --enable memory.search_nodes
+docker mcp secret rm n8n.api_key
+launchctl kickstart -k gui/$(id -u)/com.homelab.docker-mcp-gateway
+docker mcp profile show default    # n8n is gone; memory lists search_nodes
+```
 
 ### Grafana specifics
 
@@ -519,7 +523,7 @@ pkill -f 'L 16443:127.0.0.1:6443'; rm -f /tmp/k3s.kubeconfig
 
 The iCloud `Inbox/` folder (`inbox_host_path`) is the only iCloud path mounted into n8n; the
 `shared-inbox` workflow routes `Inbox/bujo` and `Inbox/voice`, and `Inbox/memories` is the
-memories auto-import drop folder. Agents reach it through the existing `n8n` gateway server;
+memories auto-import drop folder. Agents reach it through the official n8n MCP;
 there is no inbox-specific MCP server. See `configs/n8n/README.md` (`shared-inbox.json`).
 
 `shared-inbox` runs every 2 minutes and its file nodes store every file they read as n8n binary
@@ -542,14 +546,15 @@ The live workflow is not deployed from git: compare it with
 ### Gotcha: tool-name collisions
 
 The managed gateway refuses to start on a tool-name collision (older gateway versions
-silently deduped). `memory` and `n8n` both expose `search_nodes`. Resolved by disabling
-one: `docker mcp profile tools default --disable memory.search_nodes` (n8n's is kept —
-it's core to workflow building). A `--dry-run` does NOT surface this — the collision
+silently deduped). `memory` and the old catalog `n8n` server both exposed `search_nodes`, which
+was worked around by disabling `memory.search_nodes`; with `n8n` removed (2026-12-05) that is
+re-enabled. If two servers collide again, disable one tool with
+`docker mcp profile tools default --disable <server>.<tool>`. A `--dry-run` does NOT surface this — the collision
 check runs at "loading configuration", after tool listing.
 
 ### Adding a new MCP server that needs config or secrets
 
-Recipe for any catalog server (n8n and Grafana were done exactly this way):
+Recipe for any catalog server (Grafana was done exactly this way):
 
 **1. Find out what it needs.** Two reliable ways to see a server's `config` (non-secret)
 and `secrets` keys:
@@ -619,6 +624,33 @@ logins in `ALLOWED_GITHUB_LOGINS` get a token. Nothing to configure in the clien
 For local development, `http://localhost:3101/mcp` reaches the gateway directly. Never put a
 client ID or secret in this file: the repo is public.
 
+### OAuth Worker deploy
+
+`modules/oauth-worker` owns the Worker `homelab-oauth-gateway`: its code
+(`cloudflare_workers_script`), bindings and custom domains. Terraform uploads a bundle; it does not
+build one, so build before every plan that should ship code changes:
+
+```bash
+cd workers/oauth-gateway && npm ci && npx wrangler deploy --dry-run --outdir dist && cd -
+terraform plan
+```
+
+The plan fails with the build command if `dist/index.js` is missing. `content_sha256` is the
+bundle's hash, so an unchanged bundle plans no change.
+
+- **Never `wrangler deploy`** this Worker. It would upload a version Terraform does not know about,
+  and the next apply would replace it. `wrangler dev` is fine.
+- **Bindings:** `OAUTH_KV`, the `vars` (`GITHUB_CALLBACK_URL`, `ALLOWED_GITHUB_LOGINS`), and the
+  gateway secrets as `secret_text` (`CALIBRE_`, `LIBRARY_`, `MEMORIES_GATEWAY_SECRET`,
+  `N8N_MCP_TOKEN`). `wrangler.jsonc` keeps the same KV id, vars, compatibility date and flags for
+  `wrangler dev`; change both together.
+- **GitHub secrets** (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_ENCRYPTION_KEY`) stay
+  `wrangler secret put` secrets, outside Terraform. The upload names them as `inherit` bindings,
+  which carry each value from the previous version; `bindings_inherit = "strict"` fails the upload
+  (error 10057) rather than silently dropping one. To rotate one, `wrangler secret put` it.
+- **Provider v5** (since 2026-12): requires Terraform 1.8 or later (`moved` across resource
+  types, `removed`).
+
 ## Memories MCP (read-only, behind the OAuth Worker)
 
 Clients connect at `https://memories-mcp.rainforest.tools/mcp`. The Worker routes that
@@ -630,7 +662,7 @@ The Worker sends the backend `x-memories-gateway: <secret>` and `X-Forwarded-Log
 `MEMORIES_MCP_SECRET` is unset and 401 without the right header or a login.
 
 - **Secret:** `random_password.memories_mcp_secret` in the root module. Terraform writes it to
-  the Worker as `MEMORIES_GATEWAY_SECRET` (`cloudflare_workers_secret` in
+  the Worker as `MEMORIES_GATEWAY_SECRET` (a `secret_text` binding of the Worker script in
   `modules/oauth-worker`) and to the container as `MEMORIES_MCP_SECRET`. Do not
   `wrangler secret put` it by hand. Read it with `terraform output -raw memories_mcp_secret`.
 - **Rotate:** `terraform apply -replace='random_password.memories_mcp_secret[0]'` updates both
@@ -640,7 +672,7 @@ The Worker sends the backend `x-memories-gateway: <secret>` and `X-Forwarded-Log
   (measured 2026-10-04: a pod got `200` from a `127.0.0.1`-published port, the LAN address got
   no answer).
 - **Worker routing** lives in `workers/oauth-gateway/src/backends.ts`. After changing it,
-  `npx wrangler deploy` from `workers/oauth-gateway`.
+  rebuild the bundle and apply (see "OAuth Worker deploy").
 
 ### Auto-import (launchd, host)
 
@@ -674,8 +706,9 @@ applied first.
 - **Semantic search:** embeds through the host's Ollama at `CALIBRE_OLLAMA_URL`
   (`host.docker.internal:11434`, module var `ollama_url`). The app's default model must be pulled
   on the host; with the URL unset, search stays lexical-only.
-- **Order:** `terraform apply` before `npx wrangler deploy`. A Worker that routes calibre with a
-  gateway but has no `CALIBRE_GATEWAY_SECRET` answers 503.
+- **Order:** none since the Worker moved into Terraform: one apply uploads the code and
+  `CALIBRE_GATEWAY_SECRET` together. A Worker that routes calibre with a gateway but has no
+  `CALIBRE_GATEWAY_SECRET` answers 503.
 - **Notebook tools:** calibre still lists the nine notebook tools, but forwards each call to
   personal-notebook (see below) with `x-notebook-gateway` and the caller's login. Without
   `NOTEBOOK_INTERNAL_URL` the tools stay listed and every call says why it cannot run.
@@ -694,9 +727,9 @@ that have not moved.
   `LIBRARY_GATEWAY_SECRET` and to the hall as `LIBRARY_MCP_SECRET`. The hall also gets
   `LIBRARY_BOOKS_MCP_SECRET` (calibre's secret) and `LIBRARY_NOTEBOOKS_MCP_SECRET`. Read it with
   `terraform output -raw library_mcp_secret`.
-- **Order:** the hall image with `/api/mcp` (monorepo release), then `terraform apply`, then
-  `npx wrangler deploy` from `workers/oauth-gateway`. A Worker that routes library-mcp with no
-  `LIBRARY_GATEWAY_SECRET` answers 503.
+- **Order:** the hall image with `/api/mcp` (monorepo release), then rebuild the Worker bundle
+  and `terraform apply`. A Worker that routes library-mcp with no `LIBRARY_GATEWAY_SECRET`
+  answers 503.
 
 ## Library (`library.rainforest.tools`)
 
@@ -775,13 +808,12 @@ header passes through, which n8n needs (`MCP-Protocol-Version`, `Mcp-Method`, `M
   session. Put it in `terraform.tfvars` as `n8n_mcp_token` and set `enable_n8n_mcp = true`.
   Terraform writes it to the Worker as `N8N_MCP_TOKEN`; do not `wrangler secret put` it.
   Rotating it in n8n means updating tfvars and applying again.
-- **Order:** `terraform apply` (route, DNS, Worker domain and secret) before
-  `npx wrangler deploy` from `workers/oauth-gateway`. A Worker that routes n8n-mcp but has no
-  `N8N_MCP_TOKEN` answers 503.
+- **Order:** none: one `terraform apply` sets the route, DNS, Worker domain, code and token. A
+  Worker that routes n8n-mcp but has no `N8N_MCP_TOKEN` answers 503.
 - **Scope:** n8n only exposes workflows you opt in per workflow (or with "MCP access for new
   workflows"). Narrow "Allowed callback URLs" from All while you are there.
-- The older catalog `n8n` server in the Docker MCP gateway (n8n-mcp 2.22.17) still reads
-  workflows but cannot create them (a Zod 4 bug); prefer this one for building.
+- This is the only n8n MCP. The older catalog `n8n` server in the Docker MCP gateway
+  (n8n-mcp 2.22.17, could not create workflows) was removed on 2026-12-05.
 
 ## Object storage: MinIO to Garage
 
@@ -1240,6 +1272,22 @@ Once running, Alloy scrapes it at `host.docker.internal:9100` and pushes metrics
 brew services info node_exporter
 curl http://localhost:9100/metrics | grep node_cpu_seconds_total | head -3
 ```
+
+### Kubernetes on this Mac (`modules/k8s-monitoring`)
+
+Grafana's official `k8s-monitoring` chart (4.6.2) runs in `homelab` and remote-writes to the Pi's
+Prometheus with `cluster="rainforest-mini"`: kube-state-metrics, kubelet, cAdvisor, and a
+node-exporter that reports the Docker Desktop VM (its memory, not the Mac's). It deploys the Alloy
+Operator, one Alloy collector (`small`, `singleton` presets), kube-state-metrics and node-exporter;
+nothing is published on the host. Jobs are named `integrations/kubernetes/*` and
+`integrations/node_exporter`, so they never match the Pi's kube-prometheus-stack selectors.
+
+- **Alerts** live in the Pi's Prometheus (rainforest-iot `modules/prometheus-stack`, group
+  `rainforest-mini-k8s.rules`): metrics missing, OOM-killed pod, crash loop, workload short of
+  replicas. The VM's memory uses the fleet's `HighMemoryUsage`.
+- **Remote write** goes to the Pi's IP, not `raspberrypi-5.local`: a pod cannot resolve mDNS.
+- **Check:** `kubectl get pods -n homelab | grep k8s-monitoring` and, on the Pi's Prometheus,
+  `up{cluster="rainforest-mini"}`.
 
 ### Windows PC (`modules/windows-alloy`)
 
