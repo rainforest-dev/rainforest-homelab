@@ -244,11 +244,11 @@ terraform plan -target="module.postgresql"
 terraform apply -target="module.postgresql"
 ```
 
-**Docker Services** (calibre-web):
+**Docker Services** (personal-calibre and the other GHCR apps):
 
 ```bash
-# Force container recreation to pull latest
-terraform apply -replace="module.calibre-web.docker_container.calibre-web"
+# The image digest is resolved at plan time, so a full plan and apply picks up a new release
+terraform plan && terraform apply
 ```
 
 ## Critical Project-Specific Patterns
@@ -295,11 +295,11 @@ dynamic "ingress_rule" {
 
 When `oauth_client_id` is configured, the system deploys TWO components:
 
-1. **Docker MCP Gateway** (`modules/docker-mcp-gateway`): Core MCP server
+1. **Docker MCP Gateway** (launchd host service, not a Terraform module; plist in `configs/docker-mcp-gateway/`): Core MCP server
 
-   - Runs as Docker container with socket access
-   - Internal endpoint: `http://host.docker.internal:3100`
-   - Tunnel endpoint: `docker-mcp-internal.domain.com` (no auth)
+   - Runs `docker mcp gateway run` on the host, streamable HTTP at `/mcp`
+   - Internal endpoint: `http://host.docker.internal:3101`
+   - Tunnel endpoint: `docker-mcp-internal.domain.com` (no auth; the route rewrites `Host` to `localhost:3101`)
 
 2. **OAuth Worker** (`modules/oauth-worker`): Cloudflare Worker authentication proxy
    - Intercepts requests to `docker-mcp.domain.com`
@@ -307,7 +307,7 @@ When `oauth_client_id` is configured, the system deploys TWO components:
    - Stores sessions in KV namespace
    - Proxies authenticated requests to gateway
 
-**Deployment sequence matters**: OAuth Worker `depends_on = [module.docker_mcp_gateway]`
+See "Docker MCP Gateway" in `CLAUDE.md` for the transport and `Host` header details.
 
 ### Version Management via Ansible
 
@@ -379,10 +379,10 @@ terraform apply -target="module.service-name"
 docker volume ls --filter label=project=homelab
 
 # Backup a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar czf /backup/calibre-config-backup.tar.gz -C /data .
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar czf /backup/calibre-backup.tar.gz -C /data .
 
 # Restore a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-config-backup.tar.gz -C /data
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-backup.tar.gz -C /data
 ```
 
 ### PostgreSQL Access
