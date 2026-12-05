@@ -19,7 +19,7 @@ This is a Terraform-based homelab infrastructure repository that deploys various
 ### Module Structure
 Each service is organized as a Terraform module in `modules/`:
 - `cloudflare-tunnel/`: Cloudflare Tunnel for secure external access with SSL certificates
-- `postgresql/`: Database service for applications that need persistent storage
+- `postgres/`: PostgreSQL from the Docker Official Image (n8n's database); `postgresql/` is the Bitnami release it replaces, see "Postgres"
 - `volume-management/`: Docker volume management for persistent storage
 - Application modules: `n8n/`, `open-webui/`, `whisper/`, `personal-calibre/`, `personal-notebook/`, `personal-memories/`, `library-hall/`, `rss-manager/`, `pomodoro/`
 - AI/ML services: `whisper/` (Speech-to-Text API using faster-whisper)
@@ -880,6 +880,57 @@ Garage's `status` and `stats` report the free space of the Mac's internal disk, 
 Docker Desktop's file sharing answers `statfs` for `/Volumes` with the internal disk's numbers.
 Writes land on the T7, and Garage does not refuse writes on that figure, so it is display-only.
 Garage also will not stop by itself when the T7 fills; watch the T7 in node_exporter.
+
+## Postgres
+
+Postgres holds n8n's database (`n8n_db`, about 42 MB) and nothing else that is live. It runs from
+the Docker Official Image as a plain StatefulSet (`modules/postgres`, `homelab-postgres`), with
+its data on the T7 at `homelab-data/postgres17`. No chart: the Bitnami chart it replaces
+(`modules/postgresql`, `homelab-postgresql`) pins `bitnamilegacy/postgresql:16.2.0`, which Bitnami
+no longer updates and may delete.
+
+- **Minor upgrade:** change `image` in `modules/postgres/variables.tf` and apply.
+- **Major upgrade:** a new `data_host_path` (name it after the major), then dump and restore as
+  below. Never start a new major on an old data directory.
+- **Password:** `POSTGRES_PASSWORD` is read only at the first start on an empty directory.
+- **Not carried over:** `pg_cron` and `pgaudit` were preloaded by the Bitnami setup and never
+  used (no `cron` schema in any database, checked 2026-12-05).
+
+### Cutover from the Bitnami release (once)
+
+Both run side by side until `postgres_cutover = true`. The first apply only adds the new, empty
+Postgres; n8n keeps using the old one.
+
+1. Apply, then check the new pod is `Running` and owns its directory:
+   `kubectl -n homelab logs homelab-postgres-0 | tail -5` ends with
+   `database system is ready to accept connections`.
+2. Stop n8n so nothing writes during the copy: `kubectl -n homelab scale deploy homelab-n8n --replicas=0`.
+   Stay clear of the nightly dump (`postgres-backup`, 11:15 Taiwan time).
+3. Copy everything, roles and passwords included:
+   ```bash
+   kubectl -n homelab exec homelab-postgres-0 -- sh -c \
+     'PGPASSWORD="$POSTGRES_PASSWORD" pg_dumpall -h homelab-postgresql -U postgres | psql -U postgres -d postgres' \
+     2>&1 | grep -i error
+   ```
+   The only expected error is `role "postgres" already exists`.
+4. Compare both sides; the counts must match:
+   ```bash
+   for h in homelab-postgresql 127.0.0.1; do
+     kubectl -n homelab exec homelab-postgres-0 -- sh -c \
+       "PGPASSWORD=\"\$POSTGRES_PASSWORD\" psql -h $h -U postgres -d n8n_db -Atc 'select count(*) from workflow_entity; select count(*) from credentials_entity; select count(*) from execution_entity'"
+   done
+   ```
+5. Set `postgres_cutover = true` in `terraform.tfvars` and apply. n8n, its database job and the
+   nightly `postgres-backup` now use `homelab-postgres`, and the apply starts n8n again.
+   The plan should change only the n8n Deployment, its `database_init` job (replaced) and status
+   ConfigMap, and the CronJob's `PGHOST`. Run it from the usual checkout: a worktree elsewhere
+   also plans every resource that holds an absolute path for replacement.
+6. Open n8n, check the workflows and one credential, and run the dump once:
+   `kubectl -n homelab create job --from=cronjob/postgres-backup pg-dump-check`.
+
+**Way back:** set `postgres_cutover = false` and apply. The Bitnami release and its data directory
+(`homelab-data/postgresql`) are untouched by all of this. Anything n8n wrote after step 5 exists
+only in the new Postgres. Remove `modules/postgresql` a week after the cutover.
 
 ## Where Kubernetes data lives
 
