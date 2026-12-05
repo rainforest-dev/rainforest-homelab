@@ -45,7 +45,6 @@ authenticated requests to its backend.
 - **cloudflared**: Tunnel client for secure connectivity
 - **PostgreSQL**: Database service for applications
 - **MinIO**: S3-compatible object storage for files and backups
-- **Open WebUI**: AI chat interface
 - **n8n**: Workflow automation platform
 
 #### Docker containers on the host
@@ -220,7 +219,6 @@ Global access is controlled via `allowed_email_domains` and `allowed_emails` in 
 These services are accessible globally with automatic HTTPS certificates:
 
 - **🏠 https://homepage.yourdomain.com** - Homepage dashboard with all services
-- **🌐 https://open-webui.yourdomain.com** - Open WebUI AI chat interface
 - **🔄 https://flowise.yourdomain.com** - Flowise AI workflow builder  
 - **⚡ https://n8n.yourdomain.com** - n8n automation platform
 - **🐳 https://docker-mcp.yourdomain.com** - Docker MCP Gateway for remote Docker operations (optional)
@@ -456,7 +454,6 @@ mc ls homelab/
     ├── personal-calibre/     # Ebook library
     ├── personal-notebook/    # Notebook app
     ├── library-hall/         # Library front page
-    ├── open-webui/           # Open WebUI interface
     ├── n8n/                  # n8n automation
     ├── teleport/             # Teleport access
     └── ...                   # see modules/ and CLAUDE.md for the rest

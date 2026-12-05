@@ -1,11 +1,5 @@
 # Traefik output removed - using Cloudflare Tunnel
 
-output "open_webui_id" {
-  description = "The ID of the Open Web UI resource."
-  value       = module.open-webui.id
-
-}
-
 output "postgresql_connection_info" {
   description = "PostgreSQL connection information"
   value = {

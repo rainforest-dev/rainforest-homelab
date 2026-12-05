@@ -162,11 +162,6 @@ terraform apply -target="module.SERVICE_NAME"
 - 📊 **Database Migration**: May require automatic database migrations
 - 🔑 **Environment Variables**: Check if new version requires new env vars
 
-### Open WebUI
-- 🤖 **Model Compatibility**: Verify Ollama/API compatibility
-- 👤 **User Sessions**: Users may need to re-login after upgrade
-- 🎨 **UI Changes**: Interface may change between versions
-
 ### Flowise
 - 🔗 **Flow Compatibility**: Test existing flows after upgrade
 - 📁 **Node Updates**: New version may have updated/new nodes
