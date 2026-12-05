@@ -547,3 +547,9 @@ variable "inbox_host_path" {
   type        = string
   default     = "~/Library/Mobile Documents/com~apple~CloudDocs/Inbox"
 }
+
+variable "postgres_cutover" {
+  description = "Point n8n, its database job and the nightly dump at the official-image Postgres (module.postgres) instead of the Bitnami one. Set it only after copying the data; see \"Postgres\" in CLAUDE.md."
+  type        = bool
+  default     = false
+}

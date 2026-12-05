@@ -151,13 +151,29 @@ module "open-webui" {
 }
 
 
+# PostgreSQL from the Docker Official Image, replacing the Bitnami chart above.
+# Both run until var.postgres_cutover is true and the data has been copied
+# (see "Postgres" in CLAUDE.md); the Bitnami release is removed afterwards.
+module "postgres" {
+  source = "./modules/postgres"
+
+  project_name         = var.project_name
+  namespace            = kubernetes_namespace.homelab.metadata[0].name
+  data_host_path       = "${var.external_storage_path}/postgres17"
+  password_secret_name = module.postgresql.postgresql_secret_name
+}
+
+locals {
+  postgres_host = var.postgres_cutover ? module.postgres.host : module.postgresql.postgresql_host
+}
+
 # n8n Database Self-Registration
 module "n8n_database" {
   source = "./modules/database-init"
 
   service_name         = "n8n"
   database_name        = "n8n_db"
-  postgres_host        = module.postgresql.postgresql_host
+  postgres_host        = local.postgres_host
   postgres_user        = module.postgresql.postgresql_username
   postgres_secret_name = module.postgresql.postgresql_secret_name
   postgres_secret_key  = "postgres-password"
@@ -410,7 +426,7 @@ module "n8n" {
   database_name    = "n8n_db"
   service_user     = "n8n_user"
   service_password = random_password.n8n_password.result
-  postgres_host    = module.postgresql.postgresql_host
+  postgres_host    = local.postgres_host
   postgres_user    = module.postgresql.postgresql_username
 
   # Encryption
@@ -510,8 +526,8 @@ module "teleport" {
   # On the T7 (case-sensitive APFS). Unix sockets, flock and fsync were tested on a T7
   # hostPath on 2026-12-05. A chart-made PVC lives inside the Docker VM disk instead, and the
   # 2026-12-04 Kubernetes reset emptied it.
-  use_external_storage    = true
-  external_storage_path   = var.external_storage_path
+  use_external_storage  = true
+  external_storage_path = var.external_storage_path
 
   # Cloudflare's free plan serves HiNet from San Jose, so every Teleport hop
   # through the tunnel costs ~300 ms. Direct access lets Taiwan clients and
@@ -525,10 +541,10 @@ module "teleport" {
 module "cloudflare_tunnel" {
   source = "./modules/cloudflare-tunnel"
 
-  project_name               = var.project_name
-  domain_suffix              = var.domain_suffix
-  cloudflare_account_id      = var.cloudflare_account_id
-  cloudflare_api_token       = var.cloudflare_api_token
+  project_name          = var.project_name
+  domain_suffix         = var.domain_suffix
+  cloudflare_account_id = var.cloudflare_account_id
+  cloudflare_api_token  = var.cloudflare_api_token
   # The namespace's name, not a module depends_on: a module-level depends_on defers the
   # module's zone data source whenever the namespace is planned for creation, which makes
   # zone_id unknown and plans every DNS record and Worker domain for replacement.
@@ -635,6 +651,7 @@ resource "docker_container" "dockerproxy" {
 module "postgres_backup" {
   source         = "./modules/postgres-backup"
   namespace      = kubernetes_namespace.homelab.metadata[0].name
+  postgres_host  = local.postgres_host
   dump_host_path = "${var.external_storage_path}/postgres-backups"
 }
 
