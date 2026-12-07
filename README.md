@@ -141,8 +141,7 @@ cloudflare_account_id = "your-account-id"     # From Cloudflare dashboard
 cloudflare_api_token  = "your-api-token"      # From API tokens page
 
 # Feature Flags
-enable_cloudflare_tunnel = true   # Enable Cloudflare Tunnel
-enable_postgresql        = true   # Deploy PostgreSQL database
+enable_postgresql = true   # Deploy PostgreSQL database
 
 # Zero Trust Authentication (OPTIONAL)
 allowed_email_domains = ["gmail.com"]           # Email domains for access
