@@ -16,11 +16,10 @@ output "zone_id" {
 output "service_urls" {
   description = "Service URLs accessible via Cloudflare Tunnel"
   value = {
-    homepage   = "https://homepage.${var.domain_suffix}"
-    open_webui = "https://open-webui.${var.domain_suffix}"
-    flowise    = "https://flowise.${var.domain_suffix}"
-    n8n        = "https://n8n.${var.domain_suffix}"
-    minio      = "https://minio.${var.domain_suffix}"
+    homepage = "https://homepage.${var.domain_suffix}"
+    flowise  = "https://flowise.${var.domain_suffix}"
+    n8n      = "https://n8n.${var.domain_suffix}"
+    minio    = "https://minio.${var.domain_suffix}"
   }
 }
 

@@ -21,7 +21,7 @@ Each service is organized as a Terraform module in `modules/`:
 - `cloudflare-tunnel/`: Cloudflare Tunnel for secure external access with SSL certificates
 - `postgres/`: PostgreSQL from the Docker Official Image (n8n's database); `postgresql/` is the Bitnami release it replaces, see "Postgres"
 - `volume-management/`: Docker volume management for persistent storage
-- Application modules: `n8n/`, `open-webui/`, `whisper/`, `personal-calibre/`, `personal-notebook/`, `personal-memories/`, `library-hall/`, `rss-manager/`, `pomodoro/`
+- Application modules: `n8n/`, `whisper/`, `personal-calibre/`, `personal-notebook/`, `personal-memories/`, `library-hall/`, `rss-manager/`, `pomodoro/`
 - AI/ML services: `whisper/` (Speech-to-Text API using faster-whisper)
 - Object storage: `garage/` (S3 for the backups, data on the T7), replacing `minio/` (being retired, see "Object storage: MinIO to Garage")
 - Windows PC: `windows-alloy/` (native Grafana Alloy), `windows-gpu-services/` (ComfyUI, Ollama, GPU Whisper), both installed over SSH
@@ -137,7 +137,6 @@ Services are available at (using `rainforest.tools` domain):
 
 **All Services (via Cloudflare Tunnel with HTTPS):**
 - `https://homepage.yourdomain.com` - Homepage dashboard with all services
-- `https://open-webui.yourdomain.com` - Open WebUI AI interface
 - `https://flowise.yourdomain.com` - Flowise AI workflows
 - `https://n8n.yourdomain.com` - n8n automation platform
 - `https://library.yourdomain.com` - Library (calibre, notebooks, reading room)
@@ -980,8 +979,8 @@ only in the new Postgres. Remove `modules/postgresql` a week after the cutover.
 ## Where Kubernetes data lives
 
 Every stateful Kubernetes workload keeps its data on a fixed T7 path under `homelab-data/`,
-through a manual PV (`storageClassName: manual`, `Retain`) or a hostPath: Postgres, n8n, Garage,
-Teleport (`teleport/`) and Open WebUI (`open-webui/`). A PVC from Docker Desktop's own
+through a manual PV (`storageClassName: manual`, `Retain`) or a hostPath: Postgres, n8n, Garage
+and Teleport (`teleport/`). A PVC from Docker Desktop's own
 provisioner lives inside the VM disk at `/var/lib/k8s-pvs`, and its reclaim policy is `Delete`.
 
 **Changing Docker Desktop's Virtual Machine Manager resets Kubernetes** (2026-12-04, both
@@ -991,7 +990,7 @@ a full `terraform apply`; workloads on T7 paths find their data again, VM-intern
 back empty. Docker VMM was tested the same day and rejected: it cannot mount the T7 into
 containers, and Postgres on a bind mount failed with `unexpected data beyond EOF`.
 
-**Moving a workload from a chart-made PVC to a T7 path** (done for Teleport and Open WebUI on
+**Moving a workload from a chart-made PVC to a T7 path** (done for Teleport and the since-removed Open WebUI on
 2026-12-05): Helm deletes the old PVC in the apply that switches the claim, and the directory
 in the VM goes with it. So before that apply:
 
@@ -1017,7 +1016,7 @@ The homelab includes a self-hosted **Whisper STT API** for speech-to-text transc
 - **Access**: HTTPS via Cloudflare Tunnel with optional Zero Trust auth
 
 ### **Features**
-- ✅ **OpenAI API Compatible** - Works with n8n, Flowise, Open WebUI
+- ✅ **OpenAI API Compatible** - Works with n8n and Hermes (`stt.provider: openai`)
 - ✅ **Fast CPU Performance** - Optimized for Docker Desktop (no GPU required)
 - ✅ **GPU Ready** - Set `enable_gpu = true` if GPU available later
 - ✅ **Automatic Language Detection** - Supports 99+ languages
@@ -1189,10 +1188,10 @@ curl -X POST "https://whisper.yourdomain.com/v1/audio/transcriptions" \
 
 ### **Service Integration**
 
-**Open WebUI** (Automatic):
-- Whisper STT automatically configured when `enable_whisper = true`
-- Click microphone icon in chat to use voice input
-- Transcription happens via `https://whisper.yourdomain.com`
+**Hermes** (host, since 2026-12-05):
+- `~/.hermes/config.yaml` has `stt.provider: openai` with `stt.openai.base_url: http://127.0.0.1:9090/v1`,
+  so Discord voice messages are transcribed by this service (Qwen3-ASR when `enable_asr_mlx` is on)
+- That file is not managed by this repo; Open WebUI, the earlier consumer, was removed
 
 **n8n** (Manual configuration):
 1. Add OpenAI node to workflow
@@ -1327,7 +1326,7 @@ from the local subnet on the Private profile only, and none has authentication.
   ComfyUI's `torch\lib`, so a ComfyUI venv rebuild affects it.
 - **VRAM:** the three share 12 GB. Whisper keeps its model loaded, and `qwen3:14b` takes about 9.7 GB,
   so a large ComfyUI job can fail while Ollama holds a model. Ollama unloads after 5 idle minutes.
-- **Not wired in:** nothing routes to these yet. The Mac's n8n, Open WebUI and adapter still use their
+- **Not wired in:** nothing routes to these yet. The Mac's n8n and adapter still use their
   own backends, and the PC sleeps after 30 idle minutes.
 - **Apply:** the PC must be awake. A long ComfyUI, Whisper or Ollama job may be cut by that sleep.
 - **Logs:** `%USERPROFILE%\homelab-services\*.log`.

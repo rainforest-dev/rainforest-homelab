@@ -48,7 +48,7 @@ Measured in the 2026-12-05 drill. None of these is in a bucket:
 | Data | Where it lives | Copy today |
 |---|---|---|
 | `terraform.tfstate`, `terraform.tfvars` (holds `n8n_encryption_key`) | repo checkout, internal disk | none |
-| Teleport and Open WebUI volumes | hostpath PVs inside the Docker VM disk (`/var/lib/k8s-pvs`) | none; a Kubernetes reset empties them (2026-12-04) |
+| Teleport volume | T7 `homelab-data/teleport` (manual PV since 2026-12-05) | NAS only (Synology) |
 | personal-memories, memories-next | `~/.local/share/memories*`, internal disk | none |
 | n8n data directory | T7 `homelab-data/n8n` | NAS only (Synology) |
 | Garage's own store, Hermes backups | T7 `homelab-data/` | NAS only (Synology) |
