@@ -80,7 +80,6 @@ sudo apt update && sudo apt install terraform
 terraform version        # Should show >= 1.0
 docker version          # Docker Desktop required
 kubectl version --client # kubectl required
-ansible --version       # For version management automation
 ```
 
 **Initialize and Validate Project:**
@@ -201,55 +200,17 @@ kubectl run test-pod --rm -it --restart=Never --image=curlimages/curl -- curl -I
 
 ## Version Management and Updates
 
-### Ansible Automation Commands
-
-**Setup Ansible Collections:**
-
-```bash
-cd automation
-./upgrade setup  # Takes ~3.5 seconds
-```
-
-**Check for Updates:**
-
-```bash
-cd automation
-./upgrade check  # Takes ~4.7 seconds, shows version comparison table
-```
-
-**Generate Upgrade Commands:**
-
-```bash
-cd automation
-./upgrade manual  # Shows safe upgrade commands for copy-paste
-```
-
-**NEVER CANCEL** version checking operations - they complete quickly and provide critical update information.
+Renovate opens a PR for each new image or chart version. Review the plan it implies, then merge and apply.
 
 ### Manual Service Updates
 
-**Helm Chart Services** (open-webui, flowise, homepage):
+Change the version in `main.tf` (or merge the Renovate PR), then run a full plan and apply. Do not use `-target`.
 
 ```bash
-# Update version in main.tf, then:
-terraform plan -target="module.service-name"
-terraform apply -target="module.service-name"
-```
-
-**OCI Services** (postgresql, n8n):
-
-```bash
-# Check for new versions manually, update chart_version in main.tf
-terraform plan -target="module.postgresql"
-terraform apply -target="module.postgresql"
-```
-
-**Docker Services** (personal-calibre and the other GHCR apps):
-
-```bash
-# The image digest is resolved at plan time, so a full plan and apply picks up a new release
 terraform plan && terraform apply
 ```
+
+GHCR images are resolved by digest at plan time, so a full plan picks up a new release without a version change.
 
 ## Critical Project-Specific Patterns
 
@@ -308,24 +269,6 @@ When `oauth_client_id` is configured, the system deploys TWO components:
    - Proxies authenticated requests to gateway
 
 See "Docker MCP Gateway" in `CLAUDE.md` for the transport and `Host` header details.
-
-### Version Management via Ansible
-
-The project uses Ansible for version tracking, NOT for deployment:
-
-```bash
-cd automation
-./upgrade check   # Shows current vs latest versions in table format
-./upgrade manual  # Generates Terraform commands for upgrades
-```
-
-**Important**: Ansible does NOT apply upgrades. It generates safe `terraform apply -target` commands for manual execution. This prevents accidental breaking changes.
-
-**Chart Version Sources:**
-
-- Helm repos: Searched via `helm search repo`
-- OCI registries (PostgreSQL, n8n): "MANUAL_CHECK" status
-- Docker images: Always "PULL_LATEST"
 
 ### Module Standardization Contract
 
@@ -578,7 +521,6 @@ module "my_service" {
 - `terraform init`: ~10 seconds (with provider downloads)
 - `terraform plan`: ~4 seconds
 - `terraform apply`: 2-5 minutes (NEVER CANCEL - set 10+ minute timeout)
-- `./upgrade check`: ~4.7 seconds
 - `kubectl` commands: 1-5 seconds
 
 **Long-running operations require explicit timeouts:**
@@ -598,9 +540,6 @@ terraform validate
 
 # Quick plan check (will fail without credentials, but syntax should be valid)
 terraform plan -input=false || echo "Expected to fail without credentials"
-
-# Ansible collection check
-cd automation && ./upgrade setup
 ```
 
 **GitHub Actions Integration:**
@@ -651,9 +590,6 @@ terraform apply  # NEVER CANCEL - 2-5 minutes
 # Check system health
 kubectl get pods -n homelab
 kubectl logs -n homelab -l app=cloudflared --tail=10
-
-# Version management
-cd automation && ./upgrade check
 
 # Access services
 curl -I https://homepage.yourdomain.com
