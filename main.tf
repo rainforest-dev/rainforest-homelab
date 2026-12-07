@@ -1,11 +1,4 @@
 # Random passwords for database services
-# Open WebUI password - DISABLED (using SQLite instead of PostgreSQL)
-# resource "random_password" "open_webui_password" {
-#   length  = 24
-#   special = true
-# }
-
-
 resource "random_password" "n8n_password" {
   length  = 24
   special = true
@@ -27,7 +20,7 @@ module "postgresql" {
 
   project_name = var.project_name
   environment  = var.environment
-  namespace    = "homelab"
+  namespace    = kubernetes_namespace.homelab.metadata[0].name
 
   # PostgreSQL configuration
   postgres_database     = "homelab"
@@ -73,82 +66,21 @@ module "oauth_worker" {
   n8n_mcp_token  = var.n8n_mcp_token
 }
 
-# Open WebUI Database - DISABLED (using SQLite instead of PostgreSQL)
-# module "open_webui_database" {
-#   count = 0  # Disabled - Open WebUI now uses SQLite
-#   
-#   source = "./modules/database-init"
-#   
-#   service_name      = "open-webui"
-#   database_name     = "open_webui_db"
-#   postgres_host     = module.postgresql[0].postgresql_host
-#   postgres_user     = module.postgresql[0].postgresql_username
-#   postgres_password = module.postgresql[0].postgres_password
-#   namespace         = "homelab"
-#   
-#   # Create service-specific user for better security
-#   service_user     = "open_webui_user"
-#   service_password = random_password.open_webui_password.result
-#   
-#   # Custom initialization SQL for Open WebUI
-#   init_sql = <<-SQL
-#     -- Create extensions for Open WebUI
-#     CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-#     -- Vector extension for embeddings (if available)
-#     CREATE EXTENSION IF NOT EXISTS "vector" SCHEMA public;
-#     
-#     -- Grant permissions for vector operations
-#     GRANT ALL ON SCHEMA public TO open_webui_user;
-#     
-#     -- Comment on database
-#     COMMENT ON DATABASE open_webui_db IS 'Open WebUI AI interface database';
-#   SQL
-#   
-#   force_recreate = "3"  # Clean database recreation after dropping DB
-#   
-#   depends_on = [module.postgresql]
-# }
+# PostgreSQL from the Docker Official Image, replacing the Bitnami chart above.
+# Both run until var.postgres_cutover is true and the data has been copied
+# (see "Postgres" in CLAUDE.md); the Bitnami release is removed afterwards.
+module "postgres" {
+  source = "./modules/postgres"
 
-module "open-webui" {
-  source = "./modules/open-webui"
-
-  project_name       = var.project_name
-  environment        = var.environment
-  cpu_limit          = "2"
-  memory_limit       = "1536Mi"
-  enable_persistence = var.enable_persistence
-  storage_size       = var.default_storage_size
-  ollama_enabled     = false
-  ollama_base_url    = var.ollama_base_url
-  chart_repository   = "https://helm.openwebui.com/"
-  chart_version      = "16.6.0" # Open WebUI 0.11.4. This, not image_version, sets the running version.
-
-  # Switch to Helm deployment with PostgreSQL database
-  deployment_type = "helm"
-  database_url    = "" # Use SQLite (default) instead of PostgreSQL to avoid migration bugs
-
-  # External storage configuration
-  use_external_storage  = true
-  external_storage_path = var.external_storage_path
-
-  # Whisper STT integration — use the INTERNAL address, not the public tunnel URL.
-  # whisper.<domain> is behind Cloudflare Access, which 302-redirects API calls to a
-  # login page; open-webui then fails to transcribe (same failure mode n8n's API hit).
-  # Both services run on this machine, so there is no reason to leave the LAN.
-  whisper_stt_url = "http://host.docker.internal:9090"
-  domain_suffix   = var.domain_suffix
-
-
-  # Image generation integration
-  image_gen_url     = var.enable_comfyui_adapter ? "https://image-gen.${var.domain_suffix}" : ""
-  image_gen_api_key = var.image_gen_api_key
-
-  # Only used when deployment_type = "docker". With "helm" the chart_version above decides the image.
-  image_version = var.open_webui_image_version
-
-  # No longer depends on PostgreSQL database - using SQLite
+  project_name         = var.project_name
+  namespace            = kubernetes_namespace.homelab.metadata[0].name
+  data_host_path       = "${var.external_storage_path}/postgres17"
+  password_secret_name = module.postgresql.postgresql_secret_name
 }
 
+locals {
+  postgres_host = var.postgres_cutover ? module.postgres.host : module.postgresql.postgresql_host
+}
 
 # n8n Database Self-Registration
 module "n8n_database" {
@@ -156,11 +88,11 @@ module "n8n_database" {
 
   service_name         = "n8n"
   database_name        = "n8n_db"
-  postgres_host        = module.postgresql.postgresql_host
+  postgres_host        = local.postgres_host
   postgres_user        = module.postgresql.postgresql_username
   postgres_secret_name = module.postgresql.postgresql_secret_name
   postgres_secret_key  = "postgres-password"
-  namespace            = "homelab"
+  namespace            = kubernetes_namespace.homelab.metadata[0].name
 
   # Create service-specific user for better security
   service_user     = "n8n_user"
@@ -197,6 +129,18 @@ module "minio" {
   chart_repository     = "https://charts.min.io/"
   chart_version        = "5.4.0"
   use_external_storage = true # Enable external storage on Samsung T7
+}
+
+# Garage replaces MinIO (stage 1 of the Mac mini migration), from its official Helm chart. It
+# runs alongside MinIO on :9002, and stays there after every client is switched; then the minio
+# module goes. Data and metadata live on the T7.
+module "garage" {
+  source     = "./modules/garage"
+  depends_on = [kubernetes_namespace.homelab]
+
+  kube_context    = var.kubernetes_context
+  kubeconfig_path = var.kubeconfig_path
+  storage_path    = "${var.external_storage_path}/garage"
 }
 
 # OpenSpeedTest moved to Raspberry Pi (external hosting)
@@ -332,6 +276,25 @@ module "personal-memories" {
   mcp_secret          = random_password.memories_mcp_secret[0].result
 }
 
+module "memories_next" {
+  source = "./modules/memories-next"
+  count  = var.enable_memories_next ? 1 : 0
+
+  project_name          = var.project_name
+  environment           = var.environment
+  image                 = var.memories_next_image
+  data_dir              = var.memories_data_dir
+  photos_library_path   = var.memories_photos_library_path
+  notes_dir             = var.memories_notes_dir
+  v2_dir                = var.memories_next_v2_dir
+  owner_names           = var.memories_owner_names
+  identities            = var.memories_next_identities
+  allowed_emails        = var.memories_next_allowed_emails
+  domain_suffix         = var.domain_suffix
+  cloudflare_account_id = var.cloudflare_account_id
+  cloudflared_version   = var.cloudflared_version
+}
+
 resource "random_password" "memories_mcp_secret" {
   count   = var.enable_personal_memories ? 1 : 0
   length  = 48
@@ -360,7 +323,7 @@ module "n8n" {
 
   project_name          = var.project_name
   environment           = var.environment
-  namespace             = "homelab"
+  namespace             = kubernetes_namespace.homelab.metadata[0].name
   external_storage_path = var.external_storage_path
 
   # Kubernetes Configuration
@@ -378,7 +341,7 @@ module "n8n" {
   database_name    = "n8n_db"
   service_user     = "n8n_user"
   service_password = random_password.n8n_password.result
-  postgres_host    = module.postgresql.postgresql_host
+  postgres_host    = local.postgres_host
   postgres_user    = module.postgresql.postgresql_username
 
   # Encryption
@@ -469,14 +432,17 @@ module "teleport" {
   source = "./modules/teleport"
 
   project_name            = var.project_name
-  namespace               = "homelab"
+  namespace               = kubernetes_namespace.homelab.metadata[0].name
   public_hostname         = "tp.${var.domain_suffix}"
   kubernetes_cluster_name = var.kubernetes_context
   teleport_version        = "18.11.15" # one major per apply (see modules/teleport/README.md)
   memory_limit            = "1Gi"
   storage_size            = "10Gi"
-  use_external_storage    = false # exFAT on Samsung T7 doesn't support Unix sockets needed by Teleport v15.5+
-  external_storage_path   = var.external_storage_path
+  # On the T7 (case-sensitive APFS). Unix sockets, flock and fsync were tested on a T7
+  # hostPath on 2026-12-05. A chart-made PVC lives inside the Docker VM disk instead, and the
+  # 2026-12-04 Kubernetes reset emptied it.
+  use_external_storage  = true
+  external_storage_path = var.external_storage_path
 
   # Cloudflare's free plan serves HiNet from San Jose, so every Teleport hop
   # through the tunnel costs ~300 ms. Direct access lets Taiwan clients and
@@ -490,11 +456,14 @@ module "teleport" {
 module "cloudflare_tunnel" {
   source = "./modules/cloudflare-tunnel"
 
-  project_name               = var.project_name
-  domain_suffix              = var.domain_suffix
-  cloudflare_account_id      = var.cloudflare_account_id
-  cloudflare_api_token       = var.cloudflare_api_token
-  kubernetes_namespace       = "homelab"
+  project_name          = var.project_name
+  domain_suffix         = var.domain_suffix
+  cloudflare_account_id = var.cloudflare_account_id
+  cloudflare_api_token  = var.cloudflare_api_token
+  # The namespace's name, not a module depends_on: a module-level depends_on defers the
+  # module's zone data source whenever the namespace is planned for creation, which makes
+  # zone_id unknown and plans every DNS record and Worker domain for replacement.
+  kubernetes_namespace       = kubernetes_namespace.homelab.metadata[0].name
   allowed_email_domains      = var.allowed_email_domains
   allowed_emails             = var.allowed_emails
   service_token_ids          = var.service_token_ids
@@ -502,8 +471,6 @@ module "cloudflare_tunnel" {
   google_oauth_client_secret = var.google_oauth_client_secret
   services                   = local.services
   cloudflared_version        = var.cloudflared_version
-
-  depends_on = [kubernetes_namespace.homelab]
 }
 
 # grafana-mcp folded into the Docker MCP Gateway (default profile). The standalone
@@ -530,6 +497,15 @@ module "grafana_alloy" {
   tempo_otlp_url              = "http://${var.raspberry_pi_ip}:30418"
   kubeconfig_path             = var.alloy_kubeconfig_path
   log_opts                    = {}
+}
+
+# Cluster metrics for this Mac's Kubernetes (kube-state-metrics, kubelet, cAdvisor, the
+# Docker Desktop VM's node-exporter), pushed to the Pi's Prometheus with cluster="rainforest-mini".
+module "k8s_monitoring" {
+  source     = "./modules/k8s-monitoring"
+  depends_on = [kubernetes_namespace.homelab]
+
+  prometheus_remote_write_url = "http://${var.raspberry_pi_ip}:30090/api/v1/write"
 }
 
 module "windows_alloy" {
@@ -593,35 +569,46 @@ resource "docker_container" "dockerproxy" {
 
 # ─── Mac-side backup (Theme C1) ─────────────────────────────────────────────
 # Nightly logical dump of Postgres (all n8n/flowise data), then an offen backup
-# container ships the app volumes + that dump to MinIO. Closes the Mac-side gap
+# container ships the app volumes + that dump to Garage. Closes the Mac-side gap
 # the Theme C audit found (the Pi was covered; the Mac was not).
 
 module "postgres_backup" {
   source         = "./modules/postgres-backup"
-  namespace      = "homelab"
+  namespace      = kubernetes_namespace.homelab.metadata[0].name
+  postgres_host  = local.postgres_host
   dump_host_path = "${var.external_storage_path}/postgres-backups"
 }
 
 module "docker_volume_backup" {
   source                  = "./modules/docker-volume-backup"
-  minio_access_key        = module.minio.access_key
-  minio_secret_key        = module.minio.secret_key
+  s3_endpoint             = "host.docker.internal:${module.garage.s3_port}"
+  s3_access_key           = module.garage.access_key
+  s3_secret_key           = module.garage.secret_key
   postgres_dump_host_path = "${var.external_storage_path}/postgres-backups"
 }
 
-# Mirrors MinIO onto the T7 so Synology Drive Client carries the backups offsite.
-# Runs last (03:45), after the Pi and Mac backups have finished uploading.
-module "minio_t7_sync" {
-  source    = "./modules/minio-t7-sync"
-  namespace = "homelab"
-  t7_path   = "${var.external_storage_path}/minio-backup"
+# Mirrors the Garage buckets onto the T7 as plain files so Synology Drive Client carries the
+# backups offsite. Runs last (03:45), after the Pi and Mac backups have finished uploading.
+# The folder keeps its old name, minio-backup, so the NAS copy and backup-monitor carry on.
+moved {
+  from = module.minio_t7_sync
+  to   = module.backup_t7_sync
+}
+
+module "backup_t7_sync" {
+  source        = "./modules/backup-t7-sync"
+  namespace     = kubernetes_namespace.homelab.metadata[0].name
+  t7_path       = "${var.external_storage_path}/minio-backup"
+  s3_url        = module.garage.s3_endpoint
+  s3_access_key = module.garage.access_key
+  s3_secret_key = module.garage.secret_key
 }
 
 # Alerts into the Obsidian daily note when a backup stops arriving. Closes the gap
 # that let the 2026-07 backup outage run silently for days.
 module "backup_monitor" {
   source    = "./modules/backup-monitor"
-  namespace = "homelab"
+  namespace = kubernetes_namespace.homelab.metadata[0].name
   t7_path   = var.external_storage_path
   buckets = concat(
     ["minio-backup/velero", "minio-backup/pi5-docker-backup", "minio-backup/mac-docker-backup", "postgres-backups"],

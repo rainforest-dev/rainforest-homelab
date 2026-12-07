@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.0"
+  required_version = ">= 1.8"
   required_providers {
     docker = {
       source  = "kreuzwerker/docker"
@@ -19,7 +19,7 @@ terraform {
     }
     cloudflare = {
       source  = "cloudflare/cloudflare"
-      version = "~> 4.0"
+      version = "~> 5.30"
     }
     random = {
       source  = "hashicorp/random"

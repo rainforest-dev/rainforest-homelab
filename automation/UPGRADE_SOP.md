@@ -91,20 +91,23 @@ docker ps
    # Test service at https://n8n.yourdomain.com
    ```
 
-### Docker Services (calibre-web)
+### Docker Services (personal-calibre)
 
-**Example: Upgrading calibre-web**
+**Example: Upgrading personal-calibre**
 
-1. **Force Container Recreation**
+The module pins the image by digest and resolves it at plan time, so a new release is picked
+up by an ordinary full plan and apply (no `-replace`, no `-target`):
+
+1. **Apply**
    ```bash
-   terraform apply -replace="module.calibre-web.docker_container.calibre-web" -auto-approve
+   git pull && terraform plan && terraform apply
    ```
 
 2. **Verify Service**
    ```bash
-   docker ps | grep calibre-web
-   docker logs homelab-calibre-web --tail=20
-   # Test service at http://localhost:8083
+   docker ps | grep personal-calibre
+   docker logs homelab-personal-calibre --tail=20
+   # Test service at http://localhost:8082/books
    ```
 
 ## Troubleshooting Common Issues
@@ -158,11 +161,6 @@ terraform apply -target="module.SERVICE_NAME"
 - 🔄 **Workflow Compatibility**: Test workflows after upgrade
 - 📊 **Database Migration**: May require automatic database migrations
 - 🔑 **Environment Variables**: Check if new version requires new env vars
-
-### Open WebUI
-- 🤖 **Model Compatibility**: Verify Ollama/API compatibility
-- 👤 **User Sessions**: Users may need to re-login after upgrade
-- 🎨 **UI Changes**: Interface may change between versions
 
 ### Flowise
 - 🔗 **Flow Compatibility**: Test existing flows after upgrade

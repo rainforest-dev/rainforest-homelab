@@ -2,7 +2,7 @@
 # Pure Ansible Version Manager for Homelab
 # Usage:
 #   ansible-playbook upgrade.yml --tags check
-#   ansible-playbook upgrade.yml --tags upgrade -e service=open-webui
+#   ansible-playbook upgrade.yml --tags upgrade -e service=n8n
 #   ansible-playbook upgrade.yml --tags upgrade -e upgrade_all=true
 
 - name: Homelab Version Management
@@ -14,14 +14,6 @@
     
     # Service definitions
     services:
-      open-webui:
-        type: helm
-        chart_repo: open-webui
-        chart_repo_url: https://helm.openwebui.com/
-        chart_name: open-webui/open-webui
-        release_name: homelab-open-webui
-        terraform_module: open-webui
-        
       flowise:
         type: helm
         chart_repo: cowboysysop
@@ -50,10 +42,10 @@
         release_name: homelab-n8n
         terraform_module: n8n
         
-      calibre-web:
+      personal-calibre:
         type: docker
-        image: lscr.io/linuxserver/calibre-web
-        terraform_module: calibre-web
+        image: ghcr.io/rainforest-dev/personal-calibre
+        terraform_module: personal-calibre
 
   tasks:
     # ===================

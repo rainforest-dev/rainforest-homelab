@@ -30,8 +30,8 @@ Internet → Cloudflare Edge → Tunnel → cloudflared pods → Kubernetes Serv
 
 | Name | Version |
 |------|---------|
-| terraform | >= 1.0 |
-| cloudflare | ~> 4.0 |
+| terraform | >= 1.8 |
+| cloudflare | ~> 5.30 |
 | kubectl | ~> 1.14 |
 | random | ~> 3.0 |
 
@@ -39,7 +39,7 @@ Internet → Cloudflare Edge → Tunnel → cloudflared pods → Kubernetes Serv
 
 | Name | Version |
 |------|---------|
-| cloudflare | ~> 4.0 |
+| cloudflare | ~> 5.30 |
 | kubectl | ~> 1.14 |
 | random | ~> 3.0 |
 
@@ -63,7 +63,6 @@ Internet → Cloudflare Edge → Tunnel → cloudflared pods → Kubernetes Serv
 | tunnel_cname | Cloudflare Tunnel CNAME |
 | service_urls | Service URLs accessible via Cloudflare Tunnel |
 | zero_trust_applications | Zero Trust application IDs |
-| zero_trust_policies | Zero Trust access policy IDs |
 | dns_records | DNS record IDs created for services |
 
 ## Usage
@@ -106,7 +105,6 @@ module "cloudflare_tunnel" {
 The module automatically creates ingress rules and DNS records for these services:
 
 - **homepage**: `https://homepage.yourdomain.com`
-- **open-webui**: `https://open-webui.yourdomain.com`
 - **flowise**: `https://flowise.yourdomain.com`
 - **n8n**: `https://n8n.yourdomain.com`
 - **minio**: `https://minio.yourdomain.com` (console)

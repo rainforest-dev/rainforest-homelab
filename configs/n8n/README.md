@@ -221,7 +221,7 @@ One inbox for every target:
 |---|---|---|
 | `bujo` | `Inbox/bujo/<notebook>/` | personal-notebook `POST /notebooks/api/inbox/bujo` (needs `NOTEBOOK_INBOX_SECRET`) |
 | `voice` | `Inbox/voice/` (and the legacy T7 `voice-inbox/`) | Whisper, then an Obsidian note in `Voice memos/` |
-| `memories` | `Inbox/memories/` | not n8n: the `memories-auto-import` launchd job watches it |
+| `memories` | `Inbox/memories/` | `memories-auto-import` launchd job watches `Inbox/memories/`; webhook uploads to `/inbox/memories` write the file into `Inbox/memories/` so `WatchPaths` triggers the import immediately |
 
 **Upload instead of a folder:** `POST http://<MAC_MINI_IP>:5678/webhook/inbox-upload-0001/inbox/<target>`,
 multipart, one file per request, plus `notebook` for bujo, with the header
@@ -291,9 +291,9 @@ Not verified against a live n8n yet: that `readWriteFile` sets `binary.directory
 subfolders (the bujo notebook name comes from it) and that static data persists from these
 Code nodes under task runners. Check the first real run.
 
-**Agents** use the existing `n8n` server in the Docker MCP gateway; there is no separate inbox
-MCP. To deliver a file, an agent uploads it to the webhook above or writes it into the folder;
-`n8n_trigger_webhook_workflow` sends JSON only, so it cannot carry a file. The table above is
+**Agents** use the official n8n MCP (`https://n8n-mcp.rainforest.tools/mcp`); there is no
+separate inbox MCP. To deliver a file, an agent uploads it to the webhook above or writes it into
+the folder; MCP tool calls carry JSON only, so they cannot carry a file. The table above is
 the whole contract an agent needs.
 
 ### `ha-event-bridge.json` — webhook (always active)
@@ -472,7 +472,7 @@ kubectl logs -n homelab deploy/homelab-n8n -f | grep -iE "migration|editor is no
 ```
 
 Then check that the workflows still run: the shared inbox picks up a test file, and
-`n8n_list_workflows` through the gateway returns the list.
+`search_workflows` through the n8n MCP returns the list.
 
 **Rolling back** means setting `n8n_version` back *and* restoring the dump; the old image
 alone will refuse the migrated schema. Follow "Restore the Postgres database" in

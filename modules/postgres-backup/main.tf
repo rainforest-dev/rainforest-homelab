@@ -35,7 +35,7 @@ resource "kubernetes_cron_job_v1" "pg_dump" {
 
               env {
                 name  = "PGHOST"
-                value = "homelab-postgresql"
+                value = var.postgres_host
               }
               env {
                 name = "PGPASSWORD"

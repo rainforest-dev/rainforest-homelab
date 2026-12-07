@@ -27,6 +27,10 @@
 		 *
 		 * MEMORIES_GATEWAY_SECRET, CALIBRE_GATEWAY_SECRET, LIBRARY_GATEWAY_SECRET and N8N_MCP_TOKEN are set by
 		 * Terraform (modules/oauth-worker); do not put them by hand.
+		 *
+		 * Terraform deploys this Worker (modules/oauth-worker). Use this file for `wrangler dev` and for
+		 * building the bundle (`npx wrangler deploy --dry-run --outdir dist`), never for `wrangler deploy`.
+		 * Keep the KV id, vars, compatibility date and flags equal to the module.
 		 */
 	"kv_namespaces": [
 		{

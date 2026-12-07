@@ -1,6 +1,6 @@
 output "worker_name" {
-  description = "Name of the deployed OAuth Worker (managed by Wrangler)"
-  value       = "${var.project_name}-oauth-gateway"
+  description = "Name of the OAuth Worker"
+  value       = cloudflare_workers_script.oauth_gateway.script_name
 }
 
 output "worker_url" {
@@ -10,5 +10,5 @@ output "worker_url" {
 
 output "custom_domain" {
   description = "Custom domain hostname"
-  value       = cloudflare_workers_domain.oauth_gateway.hostname
+  value       = cloudflare_workers_custom_domain.this["oauth_gateway"].hostname
 }
