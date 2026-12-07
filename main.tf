@@ -435,7 +435,7 @@ module "teleport" {
   namespace               = kubernetes_namespace.homelab.metadata[0].name
   public_hostname         = "tp.${var.domain_suffix}"
   kubernetes_cluster_name = var.kubernetes_context
-  teleport_version        = "18.11.9" # one major per apply (see modules/teleport/README.md)
+  teleport_version        = "18.11.15" # one major per apply (see modules/teleport/README.md)
   memory_limit            = "1Gi"
   storage_size            = "10Gi"
   # On the T7 (case-sensitive APFS). Unix sockets, flock and fsync were tested on a T7
