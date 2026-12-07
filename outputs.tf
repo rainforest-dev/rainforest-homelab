@@ -1,11 +1,5 @@
 # Traefik output removed - using Cloudflare Tunnel
 
-output "open_webui_id" {
-  description = "The ID of the Open Web UI resource."
-  value       = module.open-webui.id
-
-}
-
 output "postgresql_connection_info" {
   description = "PostgreSQL connection information"
   value = {
@@ -28,7 +22,6 @@ output "minio_connection_info" {
   description = "MinIO connection information"
   value = {
     console_url  = "https://minio.${var.domain_suffix}"
-    s3_api_url   = "https://s3.${var.domain_suffix}"
     access_key   = module.minio.access_key
     service_name = module.minio.service_name
     namespace    = module.minio.namespace
@@ -106,5 +99,16 @@ output "teleport_connection_instructions" {
 output "asr_mlx_api_key" {
   description = "Key llama-swap requires (Authorization: Bearer) for the host Qwen3-ASR"
   value       = var.enable_asr_mlx ? random_password.asr_mlx_api_key[0].result : null
+  sensitive   = true
+}
+
+output "garage_access_key" {
+  description = "Garage S3 key id shared by the backup clients (region: garage)"
+  value       = module.garage.access_key
+}
+
+output "garage_secret_key" {
+  description = "Garage S3 secret key. Read with: terraform output -raw garage_secret_key"
+  value       = module.garage.secret_key
   sensitive   = true
 }

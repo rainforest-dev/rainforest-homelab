@@ -107,7 +107,7 @@ kubectl exec -n homelab "$POD" -- n8n import:workflow --input=/tmp/wf.json
 ```
 
 Workflows carrying the placeholder: `homelab-health-digest`, `homelab-incident-log`,
-`ai-home-query`. The others have no hard-coded host.
+`ai-home-query`, `cve-watch`. The others have no hard-coded host.
 
 The JSON carries a stable `id`, so re-importing updates in place rather than creating a
 duplicate.
@@ -121,6 +121,15 @@ kubectl rollout restart deployment/homelab-n8n -n homelab
 
 The restart is required — the CLI warns that changes do not take effect while n8n is
 running.
+
+## Tests
+
+The Code nodes are tested in place: `configs/n8n/tests/harness.mjs` runs a node's `jsCode`
+straight from the workflow JSON with stubbed `$`, `$input`, `$now` and static data.
+
+```bash
+node --test 'configs/n8n/tests/*.test.mjs'
+```
 
 ## Running a workflow on demand
 
@@ -139,9 +148,16 @@ The broker port override is required: the default 5679 is already held by the ru
 
 ### `homelab-health-digest.json` — daily 08:10 Asia/Taipei
 
-Reads firing Prometheus alerts and Home Assistant sensor values, summarises them with
-Ollama, and appends a "Homelab health" section to the Obsidian daily note. It runs after
-the `rss-daily-digest` routine (08:03) so both land in the same note.
+Reads active alerts from the Pi's Alertmanager (`:30093/api/v2/alerts`, silenced and inhibited
+ones excluded) and Home Assistant sensor values from Prometheus, summarises them with Ollama,
+and appends a "Homelab health" section to the Obsidian daily note. It runs after the
+`rss-daily-digest` routine (08:03) so both land in the same note.
+
+An alert whose `startsAt` is more than 3 days old is listed as
+`- <alertname> (<severity>): <instance>，仍在 firing N 天：ack 或 silence？` and is kept out of
+the Ollama prompt, so the summary talks about what is new. Silencing it in Alertmanager removes
+it from the next digest. The source is Alertmanager rather than Prometheus `ALERTS` for that
+reason: `ALERTS` has no start time and ignores silences.
 
 Design: `docs/superpowers/specs/2026-07-26-theme-a-homelab-health-digest-design.md`
 
@@ -152,6 +168,9 @@ Two constraints worth preserving when editing:
   second node is still unexecuted when `$('Fetch sensors')` is evaluated.
 - **The raw alert list is written alongside the model's summary** on purpose. The summary
   can be vague or wrong; the underlying facts must survive.
+- **`Fetch alerts` has `alwaysOutputData`, `Fetch sensors` has `executeOnce`.** Alertmanager
+  answers with a JSON array, which the HTTP node splits into one item per alert: with no
+  alerts the chain would stop, and with many `Fetch sensors` would run once per alert.
 
 ### `voice-memo-transcription.json` — superseded by `shared-inbox`
 
@@ -202,7 +221,7 @@ One inbox for every target:
 |---|---|---|
 | `bujo` | `Inbox/bujo/<notebook>/` | personal-notebook `POST /notebooks/api/inbox/bujo` (needs `NOTEBOOK_INBOX_SECRET`) |
 | `voice` | `Inbox/voice/` (and the legacy T7 `voice-inbox/`) | Whisper, then an Obsidian note in `Voice memos/` |
-| `memories` | `Inbox/memories/` | not n8n: the `memories-auto-import` launchd job watches it |
+| `memories` | `Inbox/memories/` | `memories-auto-import` launchd job watches `Inbox/memories/`; webhook uploads to `/inbox/memories` write the file into `Inbox/memories/` so `WatchPaths` triggers the import immediately |
 
 **Upload instead of a folder:** `POST http://<MAC_MINI_IP>:5678/webhook/inbox-upload-0001/inbox/<target>`,
 multipart, one file per request, plus `notebook` for bujo, with the header
@@ -272,9 +291,9 @@ Not verified against a live n8n yet: that `readWriteFile` sets `binary.directory
 subfolders (the bujo notebook name comes from it) and that static data persists from these
 Code nodes under task runners. Check the first real run.
 
-**Agents** use the existing `n8n` server in the Docker MCP gateway; there is no separate inbox
-MCP. To deliver a file, an agent uploads it to the webhook above or writes it into the folder;
-`n8n_trigger_webhook_workflow` sends JSON only, so it cannot carry a file. The table above is
+**Agents** use the official n8n MCP (`https://n8n-mcp.rainforest.tools/mcp`); there is no
+separate inbox MCP. To deliver a file, an agent uploads it to the webhook above or writes it into
+the folder; MCP tool calls carry JSON only, so they cannot carry a file. The table above is
 the whole contract an agent needs.
 
 ### `ha-event-bridge.json` — webhook (always active)
@@ -338,6 +357,11 @@ Three constraints worth preserving when editing:
   the ground truth that must survive a vague summary. Timestamps are `Asia/Taipei`
   (formatted explicitly, so they do not depend on n8n's `GENERIC_TIMEZONE`).
 
+- **`Fetch alerts` retries twice, 5 s apart**, so a Prometheus restart on the Pi does not
+  fail the run. A longer outage still fails every poll (`ECONNREFUSED` or "connection was
+  aborted" at `Fetch alerts`); that is Prometheus being down, not this workflow, and
+  `workflow-error-alert` writes it to the daily note once an hour.
+
 > Note: on a fresh n8n database the open-incident state is empty, so the first poll logs
 > every currently-firing alert once as `🔴 down` — an intentional initial snapshot.
 
@@ -366,6 +390,46 @@ reminder half; the activity-logging half is the HA `bambii_music` → webhook pa
 checklist in the `Build reminder` node is a **starter template — edit it** to match Bambii's
 real routine (meds, vet dates).
 
+### `cve-watch.json` — weekly, Monday 08:20 Asia/Taipei
+
+Checks the versions that are actually running against [OSV.dev](https://osv.dev) and appends a
+line to the daily note only when an advisory affects one of them:
+
+```
+- 🛡️ **Traefik (Pi ingress)** 3.3.6 (live): 40 advisories, 20 high/critical; ≥3.7.13 fixes 40. New: [CVE-…](https://osv.dev/vulnerability/GHSA-…), … (+35) #cve-watch
+```
+
+The component list is `configs/cve-watch/versions.json`, fetched from `main` on GitHub at run
+time, so editing it needs a merge but no re-import. Each entry names its OSV ecosystem and package
+and where the running version comes from:
+
+| `live.type` | Source |
+|---|---|
+| `prometheus` | a label on a Prometheus series (`n8n_version_info{version}`) |
+| `image` | the tag of a Pi container image in `kube_pod_container_info` (kube-state-metrics on the Pi) |
+| `ollama` | `GET host.docker.internal:11434/api/version` |
+| none | the entry's `version`, copied from Terraform (a test fails when it drifts) or kept by hand |
+
+Claude Code is kept by hand: it auto-updates on the Mac and n8n cannot run `claude --version`.
+Nothing on the Docker Desktop cluster exports image versions, so its components use the
+Terraform pins. A probe that fails falls back to the table version, and a component with neither
+is skipped.
+
+Constraints worth preserving when editing:
+
+- **OSV's version match is rechecked in `Match + build`.** For Go modules without a `/vN` path
+  (Teleport, Grafana) OSV's own range is often a bare `introduced: 0`, which matches every version.
+  The node re-evaluates each advisory against `ecosystem_specific.custom_ranges` and
+  `database_specific.last_known_affected_version_range` when present, which drops those.
+- **Each advisory is reported once per component version.** The reported CVE ids live in
+  `$getWorkflowStaticData('global').reported`, keyed `name@version`; a run writes a line only when
+  a new id appears, and an upgrade starts a fresh key. Aliases of one CVE count once. When there is
+  something to write, `Remember reported` saves the ids only after `Append to daily note`
+  succeeds, so a failed append is retried next week.
+- **A live value must start with a digit.** A tag such as `latest` would parse as `0.0.0` and
+  match every `introduced: 0` range, so it falls back to the table instead.
+- **The first run reports everything already open**, once. Expect a few lines.
+
 ### `workflow-error-alert.json` — error workflow for all the others
 
 Every workflow here sets `settings.errorWorkflow` to this one, so any failed production
@@ -373,6 +437,12 @@ execution is recorded once in the `workflow_errors` data table (workflow, node, 
 execution link) and appended to the daily note as `- HH:MM ⚠️ workflow failed: … #n8n-error`.
 Manual and test runs do not trigger it.
 
+- **At most one daily-note line per workflow + node per hour.** `Rate limit` keeps the last
+  write per `workflow_id|node` in `$getWorkflowStaticData('global').errorLines`. Failures inside
+  the hour are counted, not written; the next line carries them as `(+N× HH:MM–HH:MM)`, and the
+  `Hourly flush` trigger (on the clock hour) writes `failed N× more: …` once the last line is an
+  hour old, so after failures stop the count lands up to two hours after that line.
+  Every failure still gets its own row in `workflow_errors`.
 - **Import it first.** n8n refuses an `errorWorkflow` that has no published version, so a
   rebuild imports and activates this workflow before the others.
 - **The data table is not in git.** Create `workflow_errors` (Data tables, in the personal
@@ -402,7 +472,7 @@ kubectl logs -n homelab deploy/homelab-n8n -f | grep -iE "migration|editor is no
 ```
 
 Then check that the workflows still run: the shared inbox picks up a test file, and
-`n8n_list_workflows` through the gateway returns the list.
+`search_workflows` through the n8n MCP returns the list.
 
 **Rolling back** means setting `n8n_version` back *and* restoring the dump; the old image
 alone will refuse the migrated schema. Follow "Restore the Postgres database" in

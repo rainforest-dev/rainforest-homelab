@@ -24,7 +24,7 @@ Look for:
 - a launchd plist change that the PR says to apply with `kickstart`, which does
   not re-read the plist
 - an ordering requirement the PR introduces but does not state (for example
-  `terraform apply` before `wrangler deploy`)
+  rebuilding the Worker bundle before `terraform apply`)
 - provider or module version bumps without a matching `.terraform.lock.hcl`
   change, or the reverse
 - behaviour the PR changes while CLAUDE.md, a module README or the PR body

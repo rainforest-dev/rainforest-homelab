@@ -44,3 +44,9 @@ variable "timeout_seconds" {
   type        = number
   default     = 600 # 10 min — covers cold GGUF load (~2min) + 4-step inference
 }
+
+variable "bind_ip" {
+  description = "Host address the published port binds to; 127.0.0.1 keeps it off the LAN while cloudflared and other containers still reach it through host.docker.internal"
+  type        = string
+  default     = "127.0.0.1"
+}

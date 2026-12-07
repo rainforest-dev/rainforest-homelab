@@ -19,13 +19,12 @@ This is a Terraform-based homelab infrastructure repository that deploys various
 ### Module Structure
 Each service is organized as a Terraform module in `modules/`:
 - `cloudflare-tunnel/`: Cloudflare Tunnel for secure external access with SSL certificates
-- `postgresql/`: Database service for applications that need persistent storage
+- `postgres/`: PostgreSQL from the Docker Official Image (n8n's database); `postgresql/` is the Bitnami release it replaces, see "Postgres"
 - `volume-management/`: Docker volume management for persistent storage
-- Application modules: `calibre-web/`, `flowise/`, `n8n/`, `open-webui/`, `homepage/`, `whisper/`
+- Application modules: `n8n/`, `whisper/`, `personal-calibre/`, `personal-notebook/`, `personal-memories/`, `library-hall/`, `rss-manager/`, `pomodoro/`
 - AI/ML services: `whisper/` (Speech-to-Text API using faster-whisper)
-- External services: `openspeedtest/` (moved to Raspberry Pi)
+- Object storage: `garage/` (S3 for the backups, data on the T7), replacing `minio/` (being retired, see "Object storage: MinIO to Garage")
 - Windows PC: `windows-alloy/` (native Grafana Alloy), `windows-gpu-services/` (ComfyUI, Ollama, GPU Whisper), both installed over SSH
-- Legacy modules: `traefik/` (removed - replaced by pure Cloudflare Tunnel), `coredns/` (DNS - replaced by Cloudflare), `nfs-persistence/` (storage)
 
 ### Standardized Module Structure
 All modules follow a consistent structure:
@@ -124,13 +123,13 @@ nslookup homepage.yourdomain.com 8.8.8.8
 docker volume ls --filter label=project=homelab
 
 # Inspect a specific volume
-docker volume inspect homelab-calibre-web-config
+docker volume inspect homelab-personal-calibre-app-data
 
 # Backup a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar czf /backup/calibre-config-backup.tar.gz -C /data .
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar czf /backup/calibre-backup.tar.gz -C /data .
 
 # Restore a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-config-backup.tar.gz -C /data
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-backup.tar.gz -C /data
 ```
 
 ### Service Access
@@ -138,10 +137,9 @@ Services are available at (using `rainforest.tools` domain):
 
 **All Services (via Cloudflare Tunnel with HTTPS):**
 - `https://homepage.yourdomain.com` - Homepage dashboard with all services
-- `https://open-webui.yourdomain.com` - Open WebUI AI interface
 - `https://flowise.yourdomain.com` - Flowise AI workflows
 - `https://n8n.yourdomain.com` - n8n automation platform
-- `https://calibre-web.yourdomain.com` - Calibre Web ebook server
+- `https://library.yourdomain.com` - Library (calibre, notebooks, reading room)
 - `https://whisper.yourdomain.com` - Whisper STT (Speech-to-Text) API
 - `https://docker-mcp.yourdomain.com` - Docker MCP Gateway (managed gateway via launchd, host port 3101)
 
@@ -317,9 +315,9 @@ kubectl logs -n homelab -l app=cloudflared --tail=100 | grep -o "Updated to new 
 - **Domain Restrictions**: Limit access by email domain or specific addresses
 - **Access Policies**: Granular control per service
 
-## Docker MCP Gateway (n8n, Grafana, and more)
+## Docker MCP Gateway (Grafana, GitHub, and more)
 
-The Docker MCP Gateway aggregates many MCP servers (n8n, Grafana, GitHub, Obsidian,
+The Docker MCP Gateway aggregates many MCP servers (Grafana, GitHub, Obsidian,
 Notion, memory, terraform, …) behind one SSE endpoint, exposed at
 `https://docker-mcp.rainforest.tools` via the Cloudflare Tunnel + OAuth Worker.
 
@@ -415,11 +413,9 @@ Config values live in the `default` profile; secrets live in the Keychain:
 ```bash
 # Config (non-secret) — profile
 docker mcp profile config default --set grafana.url=http://<PI_IP>:30080
-docker mcp profile config default --set n8n.api_url=http://host.docker.internal:5678
 
 # Secrets — Keychain (value from stdin, never echoed)
 printf '<grafana-viewer-token>' | docker mcp secret set grafana.api_key
-printf '<n8n-api-key>'          | docker mcp secret set n8n.api_key
 
 # Inspect (secrets show as redacted / not printed)
 docker mcp profile config default --get-all
@@ -430,19 +426,25 @@ Verify a server end-to-end (host CLI reads the same profile + Keychain):
 
 ```bash
 docker mcp tools call --gateway-arg="--servers=grafana" list_datasources
-docker mcp tools call --gateway-arg="--servers=n8n" --gateway-arg="--config=<url-only.yaml>" n8n_list_workflows
 ```
 
-### n8n specifics — bypassing Cloudflare Access
+### n8n is not in the gateway
 
-n8n runs in Kubernetes. Its public URL (`n8n.rainforest.tools`) sits behind Cloudflare
-Access, which 302-redirects `/api/v1/*` to a login page — `n8n-mcp` parses that HTML as
-JSON and fails (`response is not an object`). The fix: the `homelab-n8n` Service is
-`type = LoadBalancer` (`modules/n8n/main.tf`), so Docker Desktop binds it on the host at
-`localhost:5678`. The gateway reaches it via `host.docker.internal:5678`, staying
-Mac-local and never touching Cloudflare. The public UI keeps its Zero Trust protection.
-`n8n_health_check` returns `ok` even when auth is broken (`/healthz` is outside Access) —
-only an authenticated call like `n8n_list_workflows` proves the token works.
+The catalog `n8n` server (n8n-mcp) was removed from the `default` profile on 2026-12-05: it could
+not create workflows (a Zod 4 bug), and the official n8n MCP (see "n8n MCP (official, behind the
+OAuth Worker)") replaces it. Its `n8n.api_url` config and `n8n.api_key` Keychain secret went with
+it. The `homelab-n8n` Service stays `type = LoadBalancer`: LAN webhooks (`ha-events`,
+`inbox-upload`, `home-query`) and `memories-auto-import` reach n8n on the Mac's port 5678.
+
+How it was removed (to redo on a rebuilt Mac, or to check):
+
+```bash
+docker mcp profile server remove default --name n8n
+docker mcp profile tools default --enable memory.search_nodes
+docker mcp secret rm n8n.api_key
+launchctl kickstart -k gui/$(id -u)/com.homelab.docker-mcp-gateway
+docker mcp profile show default    # n8n is gone; memory lists search_nodes
+```
 
 ### Grafana specifics
 
@@ -520,7 +522,7 @@ pkill -f 'L 16443:127.0.0.1:6443'; rm -f /tmp/k3s.kubeconfig
 
 The iCloud `Inbox/` folder (`inbox_host_path`) is the only iCloud path mounted into n8n; the
 `shared-inbox` workflow routes `Inbox/bujo` and `Inbox/voice`, and `Inbox/memories` is the
-memories auto-import drop folder. Agents reach it through the existing `n8n` gateway server;
+memories auto-import drop folder. Agents reach it through the official n8n MCP;
 there is no inbox-specific MCP server. See `configs/n8n/README.md` (`shared-inbox.json`).
 
 `shared-inbox` runs every 2 minutes and its file nodes store every file they read as n8n binary
@@ -543,14 +545,15 @@ The live workflow is not deployed from git: compare it with
 ### Gotcha: tool-name collisions
 
 The managed gateway refuses to start on a tool-name collision (older gateway versions
-silently deduped). `memory` and `n8n` both expose `search_nodes`. Resolved by disabling
-one: `docker mcp profile tools default --disable memory.search_nodes` (n8n's is kept —
-it's core to workflow building). A `--dry-run` does NOT surface this — the collision
+silently deduped). `memory` and the old catalog `n8n` server both exposed `search_nodes`, which
+was worked around by disabling `memory.search_nodes`; with `n8n` removed (2026-12-05) that is
+re-enabled. If two servers collide again, disable one tool with
+`docker mcp profile tools default --disable <server>.<tool>`. A `--dry-run` does NOT surface this — the collision
 check runs at "loading configuration", after tool listing.
 
 ### Adding a new MCP server that needs config or secrets
 
-Recipe for any catalog server (n8n and Grafana were done exactly this way):
+Recipe for any catalog server (Grafana was done exactly this way):
 
 **1. Find out what it needs.** Two reliable ways to see a server's `config` (non-secret)
 and `secrets` keys:
@@ -620,6 +623,46 @@ logins in `ALLOWED_GITHUB_LOGINS` get a token. Nothing to configure in the clien
 For local development, `http://localhost:3101/mcp` reaches the gateway directly. Never put a
 client ID or secret in this file: the repo is public.
 
+### OAuth Worker deploy
+
+`modules/oauth-worker` owns the Worker `homelab-oauth-gateway`: its code
+(`cloudflare_workers_script`), bindings and custom domains. Terraform uploads a bundle; it does not
+build one, so build before every plan that should ship code changes:
+
+```bash
+cd workers/oauth-gateway && npm ci && npx wrangler deploy --dry-run --outdir dist && cd -
+terraform plan
+```
+
+The plan fails with the build command if `dist/index.js` is missing. `content_sha256` is the
+bundle's hash, so an unchanged bundle plans no change.
+
+- **Never `wrangler deploy`** this Worker. It would upload a version Terraform does not know about,
+  and the next apply would replace it. `wrangler dev` is fine.
+- **Bindings:** `OAUTH_KV`, the `vars` (`GITHUB_CALLBACK_URL`, `ALLOWED_GITHUB_LOGINS`), and the
+  gateway secrets as `secret_text` (`CALIBRE_`, `LIBRARY_`, `MEMORIES_GATEWAY_SECRET`,
+  `N8N_MCP_TOKEN`). `wrangler.jsonc` keeps the same KV id, vars, compatibility date and flags for
+  `wrangler dev`; change both together.
+- **GitHub secrets** (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_ENCRYPTION_KEY`) stay
+  `wrangler secret put` secrets, outside Terraform. The upload names them as `inherit` bindings,
+  which carry each value from the previous version; `bindings_inherit = "strict"` fails the upload
+  (error 10057) rather than silently dropping one. To rotate one, `wrangler secret put` it.
+- **Provider v5** (since 2026-12): requires Terraform 1.8 or later (`moved` across resource
+  types, `removed`).
+- **Migrating a v4 state to v5** (done 2026-12-05; only a state restored from before that needs
+  it): the `removed` blocks cannot run on their own. Terraform still decodes each old instance
+  first, and v5 refuses them: zone-scoped `cloudflare_zero_trust_access_policy` ("Cannot migrate
+  zone-scoped Access policy without account_id") and `cloudflare_workers_domain` /
+  `cloudflare_workers_secret` ("no schema available"). Back up the state and drop them by hand,
+  which forgets them without touching Cloudflare, exactly what the `removed` blocks intend:
+  ```bash
+  cp terraform.tfstate terraform.tfstate.pre-v5-$(date +%Y%m%d-%H%M%S)
+  terraform state list \
+    | grep -E 'cloudflare_zero_trust_access_policy\.|cloudflare_workers_domain\.|cloudflare_workers_secret\.' \
+    | tr '\n' '\0' | xargs -0 terraform state rm
+  terraform plan
+  ```
+
 ## Memories MCP (read-only, behind the OAuth Worker)
 
 Clients connect at `https://memories-mcp.rainforest.tools/mcp`. The Worker routes that
@@ -631,7 +674,7 @@ The Worker sends the backend `x-memories-gateway: <secret>` and `X-Forwarded-Log
 `MEMORIES_MCP_SECRET` is unset and 401 without the right header or a login.
 
 - **Secret:** `random_password.memories_mcp_secret` in the root module. Terraform writes it to
-  the Worker as `MEMORIES_GATEWAY_SECRET` (`cloudflare_workers_secret` in
+  the Worker as `MEMORIES_GATEWAY_SECRET` (a `secret_text` binding of the Worker script in
   `modules/oauth-worker`) and to the container as `MEMORIES_MCP_SECRET`. Do not
   `wrangler secret put` it by hand. Read it with `terraform output -raw memories_mcp_secret`.
 - **Rotate:** `terraform apply -replace='random_password.memories_mcp_secret[0]'` updates both
@@ -641,7 +684,7 @@ The Worker sends the backend `x-memories-gateway: <secret>` and `X-Forwarded-Log
   (measured 2026-10-04: a pod got `200` from a `127.0.0.1`-published port, the LAN address got
   no answer).
 - **Worker routing** lives in `workers/oauth-gateway/src/backends.ts`. After changing it,
-  `npx wrangler deploy` from `workers/oauth-gateway`.
+  rebuild the bundle and apply (see "OAuth Worker deploy").
 
 ### Auto-import (launchd, host)
 
@@ -675,8 +718,9 @@ applied first.
 - **Semantic search:** embeds through the host's Ollama at `CALIBRE_OLLAMA_URL`
   (`host.docker.internal:11434`, module var `ollama_url`). The app's default model must be pulled
   on the host; with the URL unset, search stays lexical-only.
-- **Order:** `terraform apply` before `npx wrangler deploy`. A Worker that routes calibre with a
-  gateway but has no `CALIBRE_GATEWAY_SECRET` answers 503.
+- **Order:** none since the Worker moved into Terraform: one apply uploads the code and
+  `CALIBRE_GATEWAY_SECRET` together. A Worker that routes calibre with a gateway but has no
+  `CALIBRE_GATEWAY_SECRET` answers 503.
 - **Notebook tools:** calibre still lists the nine notebook tools, but forwards each call to
   personal-notebook (see below) with `x-notebook-gateway` and the caller's login. Without
   `NOTEBOOK_INTERNAL_URL` the tools stay listed and every call says why it cannot run.
@@ -695,9 +739,9 @@ that have not moved.
   `LIBRARY_GATEWAY_SECRET` and to the hall as `LIBRARY_MCP_SECRET`. The hall also gets
   `LIBRARY_BOOKS_MCP_SECRET` (calibre's secret) and `LIBRARY_NOTEBOOKS_MCP_SECRET`. Read it with
   `terraform output -raw library_mcp_secret`.
-- **Order:** the hall image with `/api/mcp` (monorepo release), then `terraform apply`, then
-  `npx wrangler deploy` from `workers/oauth-gateway`. A Worker that routes library-mcp with no
-  `LIBRARY_GATEWAY_SECRET` answers 503.
+- **Order:** the hall image with `/api/mcp` (monorepo release), then rebuild the Worker bundle
+  and `terraform apply`. A Worker that routes library-mcp with no `LIBRARY_GATEWAY_SECRET`
+  answers 503.
 
 ## Library (`library.rainforest.tools`)
 
@@ -776,13 +820,189 @@ header passes through, which n8n needs (`MCP-Protocol-Version`, `Mcp-Method`, `M
   session. Put it in `terraform.tfvars` as `n8n_mcp_token` and set `enable_n8n_mcp = true`.
   Terraform writes it to the Worker as `N8N_MCP_TOKEN`; do not `wrangler secret put` it.
   Rotating it in n8n means updating tfvars and applying again.
-- **Order:** `terraform apply` (route, DNS, Worker domain and secret) before
-  `npx wrangler deploy` from `workers/oauth-gateway`. A Worker that routes n8n-mcp but has no
-  `N8N_MCP_TOKEN` answers 503.
+- **Order:** none: one `terraform apply` sets the route, DNS, Worker domain, code and token. A
+  Worker that routes n8n-mcp but has no `N8N_MCP_TOKEN` answers 503.
 - **Scope:** n8n only exposes workflows you opt in per workflow (or with "MCP access for new
   workflows"). Narrow "Allowed callback URLs" from All while you are there.
-- The older catalog `n8n` server in the Docker MCP gateway (n8n-mcp 2.22.17) still reads
-  workflows but cannot create them (a Zod 4 bug); prefer this one for building.
+- This is the only n8n MCP. The older catalog `n8n` server in the Docker MCP gateway
+  (n8n-mcp 2.22.17, could not create workflows) was removed on 2026-12-05.
+
+## Object storage: MinIO to Garage
+
+Community MinIO and `minio/mc` are no longer maintained, so the backup buckets move to Garage
+(`modules/garage`), installed from Garage's **official Helm chart** (repo
+`https://garagehq.deuxfleurs.fr/_helm`, chart `0.10.7` = Garage v2.6.0) with `singleNode: true`.
+Stick to documented chart values; the three departures from its defaults are each forced by this
+Mac:
+
+- `image.repository = dxflrs/garage`: the chart defaults to the amd64-only image.
+- `deployment.kind = DaemonSet` with `persistence.*.hostPath` on the T7 (`homelab-data/garage/`):
+  the default StatefulSet keeps its PVCs inside the Docker Desktop VM, which a reset or the switch
+  to Docker VMM wipes. MinIO's data sits on such a PVC, which is why it goes first.
+- `dbEngine = sqlite`: Garage's docs recommend it for durability; the default LMDB can corrupt on
+  an unclean shutdown, and one node has no peer to rebuild from.
+
+| | MinIO (retiring) | Garage |
+|---|---|---|
+| S3 port on the host | `9000` (all interfaces) | `9002`, kept after cutover (LoadBalancer; the chart's web port `3902` is bound too, unused) |
+| Region clients must send | `minio` (ignored) | `garage` (required) |
+| Credentials | k8s secret `homelab-minio` | `terraform output garage_access_key` / `-raw garage_secret_key` |
+| Admin API, `/metrics` | console `:9001` | in the pod only (the chart does not expose `:3903`) |
+
+- **Keys:** one shared key, `GK` + 24 hex, imported by the `bootstrap` null_resource (the
+  quick-start CLI steps, since the chart creates no keys or buckets), which also creates every
+  bucket in `module.garage`'s `buckets` and grants the key read/write (not owner: the chart always
+  publishes the web port `3902`, and owner could turn on website mode). It re-runs only when the
+  Helm revision, the bucket list or the key changes, not on a pod restart or a reinstall back at
+  revision 1. If Garage ever loses its metadata, get the buckets back with
+  `terraform apply -replace=module.garage.null_resource.bootstrap` (the 2026-07 MinIO outage was
+  buckets silently lost on reinstall). Garage cannot take MinIO's `admin` key: clients switch
+  credentials at cutover, not only the endpoint.
+- **Durability:** SQLite metadata, `metadata_fsync` and `data_fsync` on, metadata snapshots every
+  6 h. One node means no replica to repair a lost block from, so every write is fsynced.
+- **Cluster-wide side effects of the chart:** it always enables `kubernetes_discovery`, installs a
+  ClusterRole that can create CRDs, and leaves the `garagenodes.deuxfleurs.fr` CRD behind on
+  uninstall. Harmless on this single-node cluster.
+- **CLI:** the image has no shell. `kubectl -n homelab exec ds/homelab-garage -c garage -- /garage status`
+  (`bucket list`, `bucket info <b>`). The chart generates its RPC secret into the
+  `homelab-garage-rpc-secret` Secret.
+- **Clients:** always path-style and region `garage`. rclone: `provider = Other`,
+  `force_path_style = true`.
+
+### Cutover (stage 1 of the Mac mini migration)
+
+1. **Apply** `module.garage` (alongside MinIO). The `bucket list` above shows the buckets.
+2. **Copy** every MinIO bucket with rclone and check it (MinIO stays live, nothing is deleted):
+   ```bash
+   RU=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootUser}' | base64 -d)
+   RP=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootPassword}' | base64 -d)
+   GK=$(terraform output -raw garage_access_key); GS=$(terraform output -raw garage_secret_key)
+   rc() { docker run --rm \
+     -e RCLONE_CONFIG_M_TYPE=s3 -e RCLONE_CONFIG_M_PROVIDER=Minio \
+     -e RCLONE_CONFIG_M_ENDPOINT=http://host.docker.internal:9000 \
+     -e RCLONE_CONFIG_M_ACCESS_KEY_ID="$RU" -e RCLONE_CONFIG_M_SECRET_ACCESS_KEY="$RP" \
+     -e RCLONE_CONFIG_G_TYPE=s3 -e RCLONE_CONFIG_G_PROVIDER=Other -e RCLONE_CONFIG_G_REGION=garage \
+     -e RCLONE_CONFIG_G_FORCE_PATH_STYLE=true -e RCLONE_CONFIG_G_ENDPOINT=http://host.docker.internal:9002 \
+     -e RCLONE_CONFIG_G_ACCESS_KEY_ID="$GK" -e RCLONE_CONFIG_G_SECRET_ACCESS_KEY="$GS" \
+     rclone/rclone:1 "$@"; }
+   rc lsd m:                      # every bucket here must be in module.garage's buckets
+   for b in default velero pi5-docker-backup mac-docker-backup; do
+     # An empty source would make sync empty Garage too, and check would then pass.
+     [ -n "$(rc lsf --max-depth 1 m:$b | head -1)" ] || { echo "m:$b is empty, skipped"; continue; }
+     rc sync m:$b g:$b && rc check --download m:$b g:$b
+   done
+   ```
+   `sync`, not `copy`, so a re-run also drops what MinIO's retention has pruned since, and the
+   `check` that follows does not fail on files only Garage still has. `--download` compares
+   contents: Velero and offen upload multipart, whose ETags are not MD5, so a plain `check`
+   would compare sizes only.
+   A bucket that `lsd` lists and `buckets` does not: add it to `buckets`, apply, then copy it.
+3. **Test the clients that cannot set much** before switching any of them: one manual offen
+   docker-volume-backup run against `:9002` (offen has no region setting, and Garage requires
+   `garage`), and a Velero BackupStorageLocation with `region: garage` and `s3ForcePathStyle`
+   (try without `checksumAlgorithm: ""` first; the AWS plugin lists it for Ceph and B2, not Garage).
+4. **PR 2** (this state) points every client at Garage, which **stays on `:9002`** (every client
+   changes key and region anyway, so moving ports buys nothing and would race MinIO's
+   LoadBalancer for `:9000`): the Mac's docker-volume-backup and `backup-t7-sync` (formerly
+   `minio-t7-sync`; `mc mirror` replaced by `rclone sync` with the empty-source guard and
+   `--max-delete` and `--modify-window 1s`: the T7 keeps whole seconds, Garage milliseconds), and the Pi's Velero (BSL and VSL region `garage`) and docker-volume-backup in
+   `rainforest-iot` (new endpoint port and key in its tfvars). `backup-monitor` only reads files
+   on the T7 and did not change. Tested 2026-12-04: offen v2.43.0 uploads to Garage with no
+   region setting, and Velero 1.18 with the AWS plugin 1.14.1 needs `region: garage` and
+   `s3ForcePathStyle` but no `checksumAlgorithm`.
+   Re-run the step 2 sync right before the apply, to pick up the night's backups. The public
+   `s3.` tunnel hostname, an unauthenticated route to MinIO's S3 API that no client used, is gone.
+5. **Verify:** one Velero backup, one Mac and Pi docker-volume-backup, then the T7 sync
+   (`kubectl -n homelab create job --from=cronjob/backup-t7-sync t7-sync-check`), and
+   `backup-monitor` passes. MinIO keeps running, unused, for a week as the way back, then
+   `modules/minio` and its `minio.` console route are removed.
+
+A one-off offen run needs `--entrypoint /usr/bin/backup`: the image's default entrypoint is the
+cron daemon, so `docker run … backup` just stays up.
+
+Garage's `status` and `stats` report the free space of the Mac's internal disk, not the T7's:
+Docker Desktop's file sharing answers `statfs` for `/Volumes` with the internal disk's numbers.
+Writes land on the T7, and Garage does not refuse writes on that figure, so it is display-only.
+Garage also will not stop by itself when the T7 fills; watch the T7 in node_exporter.
+
+## Postgres
+
+Postgres holds n8n's database (`n8n_db`, about 42 MB) and nothing else that is live. It runs from
+the Docker Official Image as a plain StatefulSet (`modules/postgres`, `homelab-postgres`), with
+its data on the T7 at `homelab-data/postgres17`. No chart: the Bitnami chart it replaces
+(`modules/postgresql`, `homelab-postgresql`) pins `bitnamilegacy/postgresql:16.2.0`, which Bitnami
+no longer updates and may delete.
+
+- **Minor upgrade:** change `image` in `modules/postgres/variables.tf` and apply.
+- **Major upgrade:** a new `data_host_path` (name it after the major), then dump and restore as
+  below. Never start a new major on an old data directory.
+- **Password:** `POSTGRES_PASSWORD` is read only at the first start on an empty directory.
+- **Not carried over:** `pg_cron` and `pgaudit` were preloaded by the Bitnami setup and never
+  used (no `cron` schema in any database, checked 2026-12-05).
+
+### Cutover from the Bitnami release (once)
+
+Both run side by side until `postgres_cutover = true`. The first apply only adds the new, empty
+Postgres; n8n keeps using the old one.
+
+1. Apply, then check the new pod is `Running` and owns its directory:
+   `kubectl -n homelab logs homelab-postgres-0 | tail -5` ends with
+   `database system is ready to accept connections`.
+2. Stop n8n so nothing writes during the copy: `kubectl -n homelab scale deploy homelab-n8n --replicas=0`.
+   Stay clear of the nightly dump (`postgres-backup`, 11:15 Taiwan time).
+3. Copy everything, roles and passwords included:
+   ```bash
+   kubectl -n homelab exec homelab-postgres-0 -- sh -c \
+     'PGPASSWORD="$POSTGRES_PASSWORD" pg_dumpall -h homelab-postgresql -U postgres | psql -U postgres -d postgres' \
+     2>&1 | grep -i error
+   ```
+   The only expected error is `role "postgres" already exists`.
+4. Compare both sides; the counts must match:
+   ```bash
+   for h in homelab-postgresql 127.0.0.1; do
+     kubectl -n homelab exec homelab-postgres-0 -- sh -c \
+       "PGPASSWORD=\"\$POSTGRES_PASSWORD\" psql -h $h -U postgres -d n8n_db -Atc 'select count(*) from workflow_entity; select count(*) from credentials_entity; select count(*) from execution_entity'"
+   done
+   ```
+5. Set `postgres_cutover = true` in `terraform.tfvars` and apply. n8n, its database job and the
+   nightly `postgres-backup` now use `homelab-postgres`, and the apply starts n8n again.
+   The plan should change only the n8n Deployment, its `database_init` job (replaced) and status
+   ConfigMap, and the CronJob's `PGHOST`. Run it from the usual checkout: a worktree elsewhere
+   also plans every resource that holds an absolute path for replacement.
+6. Open n8n, check the workflows and one credential, and run the dump once:
+   `kubectl -n homelab create job --from=cronjob/postgres-backup pg-dump-check`.
+
+**Way back:** set `postgres_cutover = false` and apply. The Bitnami release and its data directory
+(`homelab-data/postgresql`) are untouched by all of this. Anything n8n wrote after step 5 exists
+only in the new Postgres. Remove `modules/postgresql` a week after the cutover.
+
+## Where Kubernetes data lives
+
+Every stateful Kubernetes workload keeps its data on a fixed T7 path under `homelab-data/`,
+through a manual PV (`storageClassName: manual`, `Retain`) or a hostPath: Postgres, n8n, Garage
+and Teleport (`teleport/`). A PVC from Docker Desktop's own
+provisioner lives inside the VM disk at `/var/lib/k8s-pvs`, and its reclaim policy is `Delete`.
+
+**Changing Docker Desktop's Virtual Machine Manager resets Kubernetes** (2026-12-04, both
+directions): the backend logs `resetting host state` and runs a fresh `kubeadm init`, so every
+namespace is gone and etcd cannot be recovered. A normal restart or reboot does not. Recovery is
+a full `terraform apply`; workloads on T7 paths find their data again, VM-internal PVCs come
+back empty. Docker VMM was tested the same day and rejected: it cannot mount the T7 into
+containers, and Postgres on a bind mount failed with `unexpected data beyond EOF`.
+
+**Moving a workload from a chart-made PVC to a T7 path** (done for Teleport and the since-removed Open WebUI on
+2026-12-05): Helm deletes the old PVC in the apply that switches the claim, and the directory
+in the VM goes with it. So before that apply:
+
+1. Rename any stale directory of the same name on the T7; do not delete and recreate it.
+   virtiofs caches the old entry and the hostPath then fails with `no such file`.
+2. Scale the workload to 0.
+3. Copy `/var/lib/k8s-pvs/<claim>/pvc-<uid>/` to the T7 directory with numeric owners (a
+   container with both paths mounted), and compare file counts and sizes.
+4. Full plan and apply, then check the pod mounts the T7 path and the app has its data.
+
+`fsync` on the T7 through virtiofs is probably best effort (500 `synchronous=FULL` SQLite commits
+took 0.12 s), so a power cut can lose the last writes of any database there.
 
 ## Whisper Speech-to-Text Service
 
@@ -796,7 +1016,7 @@ The homelab includes a self-hosted **Whisper STT API** for speech-to-text transc
 - **Access**: HTTPS via Cloudflare Tunnel with optional Zero Trust auth
 
 ### **Features**
-- ✅ **OpenAI API Compatible** - Works with n8n, Flowise, Open WebUI
+- ✅ **OpenAI API Compatible** - Works with n8n and Hermes (`stt.provider: openai`)
 - ✅ **Fast CPU Performance** - Optimized for Docker Desktop (no GPU required)
 - ✅ **GPU Ready** - Set `enable_gpu = true` if GPU available later
 - ✅ **Automatic Language Detection** - Supports 99+ languages
@@ -968,10 +1188,10 @@ curl -X POST "https://whisper.yourdomain.com/v1/audio/transcriptions" \
 
 ### **Service Integration**
 
-**Open WebUI** (Automatic):
-- Whisper STT automatically configured when `enable_whisper = true`
-- Click microphone icon in chat to use voice input
-- Transcription happens via `https://whisper.yourdomain.com`
+**Hermes** (host, since 2026-12-05):
+- `~/.hermes/config.yaml` has `stt.provider: openai` with `stt.openai.base_url: http://127.0.0.1:9090/v1`,
+  so Discord voice messages are transcribed by this service (Qwen3-ASR when `enable_asr_mlx` is on)
+- That file is not managed by this repo; Open WebUI, the earlier consumer, was removed
 
 **n8n** (Manual configuration):
 1. Add OpenAI node to workflow
@@ -1065,6 +1285,22 @@ brew services info node_exporter
 curl http://localhost:9100/metrics | grep node_cpu_seconds_total | head -3
 ```
 
+### Kubernetes on this Mac (`modules/k8s-monitoring`)
+
+Grafana's official `k8s-monitoring` chart (4.6.2) runs in `homelab` and remote-writes to the Pi's
+Prometheus with `cluster="rainforest-mini"`: kube-state-metrics, kubelet, cAdvisor, and a
+node-exporter that reports the Docker Desktop VM (its memory, not the Mac's). It deploys the Alloy
+Operator, one Alloy collector (`small`, `singleton` presets), kube-state-metrics and node-exporter;
+nothing is published on the host. Jobs are named `integrations/kubernetes/*` and
+`integrations/node_exporter`, so they never match the Pi's kube-prometheus-stack selectors.
+
+- **Alerts** live in the Pi's Prometheus (rainforest-iot `modules/prometheus-stack`, group
+  `rainforest-mini-k8s.rules`): metrics missing, OOM-killed pod, crash loop, workload short of
+  replicas. The VM's memory uses the fleet's `HighMemoryUsage`.
+- **Remote write** goes to the Pi's IP, not `raspberrypi-5.local`: a pod cannot resolve mDNS.
+- **Check:** `kubectl get pods -n homelab | grep k8s-monitoring` and, on the Pi's Prometheus,
+  `up{cluster="rainforest-mini"}`.
+
 ### Windows PC (`modules/windows-alloy`)
 
 `enable_windows_monitoring = true` installs native Alloy on the Windows PC over SSH, with the same
@@ -1090,7 +1326,7 @@ from the local subnet on the Private profile only, and none has authentication.
   ComfyUI's `torch\lib`, so a ComfyUI venv rebuild affects it.
 - **VRAM:** the three share 12 GB. Whisper keeps its model loaded, and `qwen3:14b` takes about 9.7 GB,
   so a large ComfyUI job can fail while Ollama holds a model. Ollama unloads after 5 idle minutes.
-- **Not wired in:** nothing routes to these yet. The Mac's n8n, Open WebUI and adapter still use their
+- **Not wired in:** nothing routes to these yet. The Mac's n8n and adapter still use their
   own backends, and the PC sleeps after 30 idle minutes.
 - **Apply:** the PC must be awake. A long ComfyUI, Whisper or Ollama job may be cut by that sleep.
 - **Logs:** `%USERPROFILE%\homelab-services\*.log`.

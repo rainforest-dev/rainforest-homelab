@@ -37,6 +37,7 @@ resource "docker_container" "comfyui_adapter" {
   ports {
     internal = 7860
     external = var.external_port
+    ip       = var.bind_ip
   }
 
   env = compact([
@@ -59,6 +60,8 @@ resource "docker_container" "comfyui_adapter" {
     label = "environment"
     value = var.environment
   }
+
+  memory = 256
 
   # The image tag never changes, so a rebuild alone leaves the old container running.
   lifecycle {
