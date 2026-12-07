@@ -624,12 +624,6 @@ cd automation && ./upgrade setup
 - `modules/postgresql/`: Shared database service
 - `modules/minio/`: S3-compatible object storage
 
-### Automation
-
-- `automation/upgrade`: Version management script
-- `automation/upgrade.yml`: Ansible playbook for updates
-- `automation/UPGRADE_SOP.md`: Detailed upgrade procedures
-
 ### Documentation
 
 - `README.md`: User-focused documentation

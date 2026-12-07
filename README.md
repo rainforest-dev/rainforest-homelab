@@ -44,11 +44,10 @@ authenticated requests to its backend.
 #### Kubernetes services
 - **cloudflared**: Tunnel client for secure connectivity
 - **PostgreSQL**: Database service for applications
-- **MinIO**: S3-compatible object storage for files and backups
+- **Garage**: S3-compatible object storage for backups
 - **n8n**: Workflow automation platform
 
 #### Docker containers on the host
-- **Calibre Web**: Ebook server and manager
 - **Whisper STT**: OpenAI-compatible speech-to-text API (faster-whisper)
 - **Docker Proxy**: Secure Docker socket access
 
@@ -157,12 +156,12 @@ default_storage_size = "10Gi"
 
 ### Feature flags
 Control which services are deployed:
-- `enable_cloudflare_tunnel`: Enable Cloudflare Tunnel for external access
-- `enable_postgresql`: Deploy PostgreSQL database
-- `enable_minio`: Deploy MinIO S3-compatible object storage
-- `enable_docker_mcp_gateway`: Deploy Docker MCP Gateway for remote Docker operations
-- `enable_coredns`: Legacy Tailscale integration (disabled when using tunnel)
-- `enable_traefik`: Legacy ingress controller (disabled when using tunnel)
+- `enable_postgresql`: Deploy the PostgreSQL database
+- `enable_teleport`: Deploy Teleport for secure access
+- `enable_comfyui_adapter`: Run the ComfyUI OpenAI-compatible image adapter
+- `enable_personal_memories` / `enable_memories_next`: Deploy the memories album and its review build
+
+`variables.tf` lists the rest (`enable_*`).
 
 ### Zero Trust authentication, in two passes
 
@@ -219,7 +218,6 @@ Global access is controlled via `allowed_email_domains` and `allowed_emails` in 
 These services are accessible globally with automatic HTTPS certificates:
 
 - **🏠 https://homepage.yourdomain.com** - Homepage dashboard with all services
-- **🔄 https://flowise.yourdomain.com** - Flowise AI workflow builder  
 - **⚡ https://n8n.yourdomain.com** - n8n automation platform
 - **🐳 https://docker-mcp.yourdomain.com** - Docker MCP Gateway for remote Docker operations (optional)
 
@@ -239,8 +237,6 @@ These services are accessible globally with automatic HTTPS certificates:
 ### Docker containers, direct HTTP
 These services run as Docker containers with direct port access:
 
-- **📚 http://localhost:8083** - Calibre Web ebook server
-- **🚀 http://localhost:3333** - OpenSpeedTest network testing
 - **🔧 http://localhost:2375** - Docker Proxy (internal use)
 
 ## Docker MCP gateway
