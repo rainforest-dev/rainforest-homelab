@@ -10,8 +10,8 @@ Terraform-based homelab infrastructure that deploys self-hosted applications to 
 
 This project uses **TWO deployment models** (understand this deeply to avoid confusion):
 
-1. **Kubernetes Services** (via Helm): PostgreSQL, MinIO, Open WebUI, Flowise, n8n, Homepage
-   - Deployed via `helm_release` resources in modules
+1. **Kubernetes Services**: PostgreSQL, Garage, n8n, Teleport, cert-manager, cloudflared
+   - Deployed via `helm_release` or plain Kubernetes resources in modules
    - Access via Kubernetes services (`*.homelab.svc.cluster.local`)
    - External access via Cloudflare Tunnel
 2. **Docker Containers** (direct Docker): Calibre Web, Whisper STT, Docker MCP Gateway, dockerproxy
@@ -41,15 +41,18 @@ All service configuration is centralized in `locals.tf` → `local.services` map
 Services don't manually create databases. Instead, they use the `database-init` module:
 
 ```hcl
-module "flowise_database" {
+module "n8n_database" {
   source = "./modules/database-init"
 
-  service_name         = "flowise"
-  database_name        = "flowise_db"
-  service_user         = "flowise_user"
-  service_password     = random_password.flowise_password.result
-  postgres_secret_name = module.postgresql[0].postgresql_secret_name
-  force_recreate       = "2"  # Increment to force recreation
+  service_name         = "n8n"
+  database_name        = "n8n_db"
+  postgres_host        = local.postgres_host
+  postgres_user        = module.postgresql.postgresql_username
+  postgres_secret_name = module.postgresql.postgresql_secret_name
+  postgres_secret_key  = "postgres-password"
+  namespace            = kubernetes_namespace.homelab.metadata[0].name
+  service_user         = "n8n_user"
+  service_password     = random_password.n8n_password.result
 }
 ```
 
@@ -162,7 +165,7 @@ kubectl logs -n homelab -l app=cloudflared --tail=20
 
 # Verify DNS resolution for your services
 dig homepage.yourdomain.com
-nslookup open-webui.yourdomain.com 8.8.8.8
+nslookup n8n.yourdomain.com 8.8.8.8
 ```
 
 ## Validation Scenarios
@@ -179,8 +182,6 @@ nslookup open-webui.yourdomain.com 8.8.8.8
 
 2. **Test Core Services**: Visit each service URL:
 
-   - `https://open-webui.yourdomain.com` - AI chat interface
-   - `https://flowise.yourdomain.com` - AI workflow builder
    - `https://n8n.yourdomain.com` - Automation platform
 
 3. **Verify SSL Certificates**: All services should have valid Cloudflare certificates
