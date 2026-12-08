@@ -135,7 +135,7 @@ a failed upgrade, set `teleport_version` back, apply, scale `homelab-teleport-au
 back to 1.
 
 Teleport agents must be the cluster's major or one below. Before each apply, check
-`/usr/local/bin/teleport version` on the Mac, whose node agent (a LaunchDaemon) is not managed
+`/opt/homebrew/bin/teleport version` on the Mac, whose node agent (a LaunchDaemon) is not managed
 here, and upgrade it with sudo to at least the target major minus one. The NAS is an agentless
 OpenSSH node and has no agent to upgrade.
 
