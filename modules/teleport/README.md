@@ -122,17 +122,24 @@ a hostPath PV on the T7 at `<external_storage_path>/teleport`, which the NAS cop
 `homelab-data` covers but no backup bucket does. It holds the cluster CA, users and MFA devices,
 and Teleport cannot be downgraded:
 
+The Teleport image has no shell or `tar`, so a `kubectl exec ... tar` writes only the exec error
+into the archive (this happened on 2026-12-08). Archive the T7 directory from the Mac instead, and
+take a consistent copy of the SQLite backend alongside it:
+
 ```bash
+T="/Volumes/Samsung T7 Touch/homelab-data/teleport"
 B=~/Backups/teleport/$(date +%F); mkdir -p "$B" && chmod 700 "$B"
-kubectl exec -n homelab deploy/homelab-teleport-auth -- tar czf - -C /var/lib/teleport . > "$B/var-lib-teleport.tgz"
+tar czf "$B/var-lib-teleport.tgz" --exclude debug.sock -C "$T" .
+sqlite3 "$T/backend/sqlite.db" ".backup '$B/sqlite.db'"
 kubectl exec -n homelab deploy/homelab-teleport-auth -- tctl get all --with-secrets > "$B/tctl-get-all.yaml"
 chmod 600 "$B"/*
+tar tzf "$B/var-lib-teleport.tgz" | grep backend/sqlite.db && sqlite3 "$B/sqlite.db" "pragma integrity_check"
 ```
 
 `tctl-get-all.yaml` holds the CA private keys: keep it off the repo and cloud. To restore after
 a failed upgrade, set `teleport_version` back, apply, scale `homelab-teleport-auth` to 0, unpack
-`var-lib-teleport.tgz` into the PVC (for example from a busybox pod that mounts it), and scale
-back to 1.
+`var-lib-teleport.tgz` into the T7 directory (then put `sqlite.db` over `backend/sqlite.db`), and
+scale back to 1.
 
 Teleport agents must be the cluster's major or one below. Before each apply, check
 `/opt/homebrew/bin/teleport version` on the Mac, whose node agent (a LaunchDaemon) is not managed
