@@ -124,7 +124,9 @@ and Teleport cannot be downgraded:
 
 The Teleport image has no shell or `tar`, so a `kubectl exec ... tar` writes only the exec error
 into the archive (this happened on 2026-12-08). Archive the T7 directory from the Mac instead, and
-take a consistent copy of the SQLite backend alongside it:
+take a consistent copy of the SQLite backend alongside it. The terminal needs macOS access to
+removable volumes: without it `tar` prints `Couldn't visit directory: Operation not permitted`
+and still writes an empty archive, so check the listing at the end:
 
 ```bash
 T="/Volumes/Samsung T7 Touch/homelab-data/teleport"
