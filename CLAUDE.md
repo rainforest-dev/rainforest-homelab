@@ -1001,6 +1001,11 @@ in the VM goes with it. So before that apply:
    container with both paths mounted), and compare file counts and sizes.
 4. Full plan and apply, then check the pod mounts the T7 path and the app has its data.
 
+Keep Unix sockets off T7 paths. Binding one works, but a socket left behind by an earlier pod
+could not be stat'd or deleted from the VM afterwards (`Operation not supported`), which kept
+Teleport's auth pod in `Init:CrashLoopBackOff` for two days (2026-12-08). Teleport now runs with
+its debug service off, so it makes none there.
+
 `fsync` on the T7 through virtiofs is probably best effort (500 `synchronous=FULL` SQLite commits
 took 0.12 s), so a power cut can lose the last writes of any database there.
 
