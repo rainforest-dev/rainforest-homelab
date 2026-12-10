@@ -163,6 +163,7 @@ module "personal-calibre" {
   # passes /api/inbox/bujo through. Old /notebooks links redirect in the app itself.
   notebook_internal_url = module.personal-notebook.internal_url
   notebook_mcp_secret   = random_password.notebook_mcp_secret.result
+  readwise_token        = var.readwise_token
 }
 
 module "personal-notebook" {

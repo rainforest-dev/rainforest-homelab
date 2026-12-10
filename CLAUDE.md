@@ -725,6 +725,11 @@ applied first.
   personal-notebook (see below) with `x-notebook-gateway` and the caller's login. Without
   `NOTEBOOK_INTERNAL_URL` the tools stay listed and every call says why it cannot run.
 
+- **Readwise Books:** with `readwise_token` set in `terraform.tfvars`, a book page's Readwise Books
+  row gets a "Send EPUB" button: calibre uploads the book's EPUB through the Books API
+  (`POST /uploads`, PUT, `POST /uploads/complete`, 10 uploads an hour) and logs the delivery.
+  Without the token the button answers 503. Nothing is read back from Readwise.
+
 ## Library MCP (behind the OAuth Worker)
 
 Clients connect at `https://library-mcp.rainforest.tools/mcp`. The Worker routes that hostname

@@ -85,3 +85,10 @@ variable "notebook_mcp_secret" {
   sensitive   = true
   default     = ""
 }
+
+variable "readwise_token" {
+  description = "Readwise access token (readwise.io/access_token) for uploading EPUBs to Readwise Books"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
