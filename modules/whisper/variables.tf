@@ -67,3 +67,9 @@ variable "remote_fallback_model" {
   type        = string
   default     = ""
 }
+
+variable "bind_ip" {
+  description = "Host address the published port binds to; 127.0.0.1 keeps it off the LAN while cloudflared and other containers still reach it through host.docker.internal"
+  type        = string
+  default     = "127.0.0.1"
+}

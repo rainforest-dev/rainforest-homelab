@@ -5,15 +5,6 @@ locals {
     # Kubernetes services
 
     {
-      "open-webui" = {
-        hostname    = "open-webui"
-        service_url = "http://open-webui.homelab.svc.cluster.local:80"
-        enable_auth = true
-        type        = "kubernetes"
-      }
-    },
-
-    {
       n8n = {
         hostname    = "n8n"
         service_url = "http://homelab-n8n.homelab.svc.cluster.local:5678"
@@ -31,14 +22,6 @@ locals {
       }
     },
 
-    {
-      s3 = {
-        hostname    = "s3"
-        service_url = "http://homelab-minio.homelab.svc.cluster.local:9000"
-        enable_auth = false # S3 API doesn't need Zero Trust auth
-        type        = "kubernetes"
-      }
-    },
 
 
     # The hostnames before the library. Both apps answer their old page URLs with a permanent
@@ -206,6 +189,19 @@ locals {
         enable_auth    = true
         type           = "docker"
         allowed_emails = var.family_allowed_emails
+      }
+    },
+
+    # Bambii Focus: the page behind the family Access policy; the sync and push API bypass
+    # Access because the native apps cannot carry its cookie, and pairing protects it instead.
+    {
+      "pomodoro" = {
+        hostname       = "pomodoro"
+        service_url    = module.pomodoro.tunnel_service_url
+        enable_auth    = true
+        type           = "docker"
+        allowed_emails = var.family_allowed_emails
+        bypass_paths   = ["pair", "push", "healthz"]
       }
     },
 

@@ -10,7 +10,7 @@ variable "schedule" {
 variable "postgres_image" {
   description = "Image with pg_dumpall (client >= server major). Runs as root to write the hostPath dir."
   type        = string
-  default     = "postgres:16-alpine"
+  default     = "postgres:17-alpine"
 }
 variable "dump_host_path" {
   description = "Host dir for gzipped dumps; also mounted read-only into the docker-volume-backup container"
@@ -28,4 +28,10 @@ variable "pg_secret_name" {
 variable "pg_secret_key" {
   type    = string
   default = "postgres-password"
+}
+
+variable "postgres_host" {
+  description = "Postgres service to dump"
+  type        = string
+  default     = "homelab-postgresql"
 }

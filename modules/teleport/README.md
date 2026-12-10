@@ -117,23 +117,34 @@ kubectl exec -n homelab deploy/homelab-teleport-auth -- tctl status
 tsh login --proxy=tp.rainforest.tools --user=rainforest
 ```
 
-Back up the auth data first. The PVC is on internal disk (see `use_external_storage`) and is
-the only copy of the cluster CA, users and MFA devices, and Teleport cannot be downgraded:
+Back up the auth data first. With `use_external_storage = true` (the root module's setting) it is
+a hostPath PV on the T7 at `<external_storage_path>/teleport`, which the NAS copy of
+`homelab-data` covers but no backup bucket does. It holds the cluster CA, users and MFA devices,
+and Teleport cannot be downgraded:
+
+The Teleport image has no shell or `tar`, so a `kubectl exec ... tar` writes only the exec error
+into the archive (this happened on 2026-12-08). Archive the T7 directory from the Mac instead, and
+take a consistent copy of the SQLite backend alongside it. The terminal needs macOS access to
+removable volumes: without it `tar` prints `Couldn't visit directory: Operation not permitted`
+and still writes an empty archive, so check the listing at the end:
 
 ```bash
+T="/Volumes/Samsung T7 Touch/homelab-data/teleport"
 B=~/Backups/teleport/$(date +%F); mkdir -p "$B" && chmod 700 "$B"
-kubectl exec -n homelab deploy/homelab-teleport-auth -- tar czf - -C /var/lib/teleport . > "$B/var-lib-teleport.tgz"
+tar czf "$B/var-lib-teleport.tgz" --exclude debug.sock -C "$T" .
+sqlite3 "$T/backend/sqlite.db" ".backup '$B/sqlite.db'"
 kubectl exec -n homelab deploy/homelab-teleport-auth -- tctl get all --with-secrets > "$B/tctl-get-all.yaml"
 chmod 600 "$B"/*
+tar tzf "$B/var-lib-teleport.tgz" | grep backend/sqlite.db && sqlite3 "$B/sqlite.db" "pragma integrity_check"
 ```
 
 `tctl-get-all.yaml` holds the CA private keys: keep it off the repo and cloud. To restore after
 a failed upgrade, set `teleport_version` back, apply, scale `homelab-teleport-auth` to 0, unpack
-`var-lib-teleport.tgz` into the PVC (for example from a busybox pod that mounts it), and scale
-back to 1.
+`var-lib-teleport.tgz` into the T7 directory (then put `sqlite.db` over `backend/sqlite.db`), and
+scale back to 1.
 
 Teleport agents must be the cluster's major or one below. Before each apply, check
-`/usr/local/bin/teleport version` on the Mac, whose node agent (a LaunchDaemon) is not managed
+`/opt/homebrew/bin/teleport version` on the Mac, whose node agent (a LaunchDaemon) is not managed
 here, and upgrade it with sudo to at least the target major minus one. The NAS is an agentless
 OpenSSH node and has no agent to upgrade.
 
@@ -168,8 +179,8 @@ upgrade the Mac's agent and `tsh`.
 | `teleport_version` | Helm chart version | `15.4.22` |
 | `memory_limit` | Memory limit | `1Gi` |
 | `storage_size` | PV size for session data | `10Gi` |
-| `use_external_storage` | Use host path PV | `false` |
-| `external_storage_path` | Host path for PV | `/var/lib/teleport` |
+| `use_external_storage` | Use a hostPath PV at `<external_storage_path>/teleport` (the root module sets `true`: the T7) | `false` |
+| `external_storage_path` | Parent directory for the hostPath PV | `/var/lib/teleport` |
 | `direct_access` | Expose the proxy on host port 443 (LoadBalancer) | `false` |
 | `cert_manager_issuer_name` | cert-manager issuer for the proxy cert; empty = self-signed | `""` |
 | `cert_manager_issuer_kind` | `Issuer` or `ClusterIssuer` | `ClusterIssuer` |
@@ -246,4 +257,23 @@ kubectl logs -n homelab -l app.kubernetes.io/component=proxy --tail=50
 # Local access (bypass Cloudflare)
 kubectl port-forward -n homelab svc/homelab-teleport-web 3080:3080
 # Then open http://localhost:3080
+```
+
+### Auth stuck in `Init:CrashLoopBackOff` (2026-12-08 to 12-10)
+
+Up to 19.0.2 the auth pod had a `remove-stale-socket` init container that ran
+`rm -f /var/lib/teleport/debug.sock` before every start. Once the data moved to the T7 (#176),
+the socket left by the previous pod could no longer be stat'd from the Docker VM, and the init
+container failed on every start with `rm: can't stat '/var/lib/teleport/debug.sock': Operation not
+supported`. Auth stayed down, so the proxies waited on it and `tp.rainforest.tools` was down too.
+
+The debug service is now off (`debug_service.enabled: false`), so Teleport makes no socket in the
+data directory and nothing needs deleting. The cost is `teleport debug` (changing the log level
+without a restart); set `log.severity` and restart instead. Never add a Unix socket under a T7
+path again. A leftover `debug.sock` from before the fix is harmless; delete it from the Mac
+(not from a pod) if it is there:
+
+```bash
+T="/Volumes/Samsung T7 Touch/homelab-data/teleport"
+ls -l "$T/debug.sock" && rm "$T/debug.sock"
 ```

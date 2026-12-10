@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.0"
+  required_version = ">= 1.8"
   required_providers {
     docker = {
       source  = "kreuzwerker/docker"
@@ -19,7 +19,7 @@ terraform {
     }
     cloudflare = {
       source  = "cloudflare/cloudflare"
-      version = "~> 4.0"
+      version = "~> 5.30"
     }
     random = {
       source  = "hashicorp/random"
@@ -38,6 +38,15 @@ terraform {
 
 provider "docker" {
   host = var.docker_host
+
+  # Without a registry_auth block the provider talks to registries anonymously, which only
+  # works for public images. This one reads the Docker config on the machine running
+  # terraform, whose credsStore (osxkeychain) holds the `docker login` for ghcr.io, so private
+  # ghcr images resolve and pull like public ones.
+  registry_auth {
+    address     = "ghcr.io"
+    config_file = pathexpand("~/.docker/config.json")
+  }
 }
 
 provider "helm" {

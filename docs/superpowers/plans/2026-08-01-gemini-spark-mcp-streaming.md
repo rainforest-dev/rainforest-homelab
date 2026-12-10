@@ -251,7 +251,7 @@ to:
 
 Both lines must change. Changing only the URL leaves the client negotiating SSE against a streaming endpoint.
 
-Do **not** touch the `cloudflare-*` entries above it — `https://docs.mcp.cloudflare.com/sse` is a third-party server and is correctly SSE.
+Do **not** touch the `cloudflare-*` entries above it — they belong to a third-party server.
 
 - [ ] **Step 2: Verify the JSON is still valid**
 

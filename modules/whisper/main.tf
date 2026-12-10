@@ -49,6 +49,7 @@ resource "docker_container" "whisper" {
   ports {
     internal = 8000
     external = var.external_port
+    ip       = var.bind_ip
   }
 
   # Environment variables

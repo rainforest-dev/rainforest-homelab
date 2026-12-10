@@ -10,8 +10,8 @@ Terraform-based homelab infrastructure that deploys self-hosted applications to 
 
 This project uses **TWO deployment models** (understand this deeply to avoid confusion):
 
-1. **Kubernetes Services** (via Helm): PostgreSQL, MinIO, Open WebUI, Flowise, n8n, Homepage
-   - Deployed via `helm_release` resources in modules
+1. **Kubernetes Services**: PostgreSQL, Garage, n8n, Teleport, cert-manager, cloudflared
+   - Deployed via `helm_release` or plain Kubernetes resources in modules
    - Access via Kubernetes services (`*.homelab.svc.cluster.local`)
    - External access via Cloudflare Tunnel
 2. **Docker Containers** (direct Docker): Calibre Web, Whisper STT, Docker MCP Gateway, dockerproxy
@@ -41,15 +41,18 @@ All service configuration is centralized in `locals.tf` → `local.services` map
 Services don't manually create databases. Instead, they use the `database-init` module:
 
 ```hcl
-module "flowise_database" {
+module "n8n_database" {
   source = "./modules/database-init"
 
-  service_name         = "flowise"
-  database_name        = "flowise_db"
-  service_user         = "flowise_user"
-  service_password     = random_password.flowise_password.result
-  postgres_secret_name = module.postgresql[0].postgresql_secret_name
-  force_recreate       = "2"  # Increment to force recreation
+  service_name         = "n8n"
+  database_name        = "n8n_db"
+  postgres_host        = local.postgres_host
+  postgres_user        = module.postgresql.postgresql_username
+  postgres_secret_name = module.postgresql.postgresql_secret_name
+  postgres_secret_key  = "postgres-password"
+  namespace            = kubernetes_namespace.homelab.metadata[0].name
+  service_user         = "n8n_user"
+  service_password     = random_password.n8n_password.result
 }
 ```
 
@@ -80,7 +83,6 @@ sudo apt update && sudo apt install terraform
 terraform version        # Should show >= 1.0
 docker version          # Docker Desktop required
 kubectl version --client # kubectl required
-ansible --version       # For version management automation
 ```
 
 **Initialize and Validate Project:**
@@ -163,7 +165,7 @@ kubectl logs -n homelab -l app=cloudflared --tail=20
 
 # Verify DNS resolution for your services
 dig homepage.yourdomain.com
-nslookup open-webui.yourdomain.com 8.8.8.8
+nslookup n8n.yourdomain.com 8.8.8.8
 ```
 
 ## Validation Scenarios
@@ -180,8 +182,6 @@ nslookup open-webui.yourdomain.com 8.8.8.8
 
 2. **Test Core Services**: Visit each service URL:
 
-   - `https://open-webui.yourdomain.com` - AI chat interface
-   - `https://flowise.yourdomain.com` - AI workflow builder
    - `https://n8n.yourdomain.com` - Automation platform
 
 3. **Verify SSL Certificates**: All services should have valid Cloudflare certificates
@@ -201,55 +201,17 @@ kubectl run test-pod --rm -it --restart=Never --image=curlimages/curl -- curl -I
 
 ## Version Management and Updates
 
-### Ansible Automation Commands
-
-**Setup Ansible Collections:**
-
-```bash
-cd automation
-./upgrade setup  # Takes ~3.5 seconds
-```
-
-**Check for Updates:**
-
-```bash
-cd automation
-./upgrade check  # Takes ~4.7 seconds, shows version comparison table
-```
-
-**Generate Upgrade Commands:**
-
-```bash
-cd automation
-./upgrade manual  # Shows safe upgrade commands for copy-paste
-```
-
-**NEVER CANCEL** version checking operations - they complete quickly and provide critical update information.
+Renovate opens a PR for each new image or chart version. Review the plan it implies, then merge and apply.
 
 ### Manual Service Updates
 
-**Helm Chart Services** (open-webui, flowise, homepage):
+Change the version in `main.tf` (or merge the Renovate PR), then run a full plan and apply. Do not use `-target`.
 
 ```bash
-# Update version in main.tf, then:
-terraform plan -target="module.service-name"
-terraform apply -target="module.service-name"
+terraform plan && terraform apply
 ```
 
-**OCI Services** (postgresql, n8n):
-
-```bash
-# Check for new versions manually, update chart_version in main.tf
-terraform plan -target="module.postgresql"
-terraform apply -target="module.postgresql"
-```
-
-**Docker Services** (calibre-web):
-
-```bash
-# Force container recreation to pull latest
-terraform apply -replace="module.calibre-web.docker_container.calibre-web"
-```
+GHCR images are resolved by digest at plan time, so a full plan picks up a new release without a version change.
 
 ## Critical Project-Specific Patterns
 
@@ -289,17 +251,17 @@ dynamic "ingress_rule" {
 - Kubernetes: `http://service-name.homelab.svc.cluster.local:port`
 - Docker: `http://host.docker.internal:port`
 
-**Internal Services Pattern**: OAuth Worker is marked `internal = true` in `locals.tf` to skip DNS creation (manages its own domain via `cloudflare_workers_domain`).
+**Internal Services Pattern**: OAuth Worker is marked `internal = true` in `locals.tf` to skip DNS creation (manages its own domain via `cloudflare_workers_custom_domain`).
 
 ### OAuth Worker Pattern (Docker MCP Gateway)
 
 When `oauth_client_id` is configured, the system deploys TWO components:
 
-1. **Docker MCP Gateway** (`modules/docker-mcp-gateway`): Core MCP server
+1. **Docker MCP Gateway** (launchd host service, not a Terraform module; plist in `configs/docker-mcp-gateway/`): Core MCP server
 
-   - Runs as Docker container with socket access
-   - Internal endpoint: `http://host.docker.internal:3100`
-   - Tunnel endpoint: `docker-mcp-internal.domain.com` (no auth)
+   - Runs `docker mcp gateway run` on the host, streamable HTTP at `/mcp`
+   - Internal endpoint: `http://host.docker.internal:3101`
+   - Tunnel endpoint: `docker-mcp-internal.domain.com` (no auth; the route rewrites `Host` to `localhost:3101`)
 
 2. **OAuth Worker** (`modules/oauth-worker`): Cloudflare Worker authentication proxy
    - Intercepts requests to `docker-mcp.domain.com`
@@ -307,25 +269,7 @@ When `oauth_client_id` is configured, the system deploys TWO components:
    - Stores sessions in KV namespace
    - Proxies authenticated requests to gateway
 
-**Deployment sequence matters**: OAuth Worker `depends_on = [module.docker_mcp_gateway]`
-
-### Version Management via Ansible
-
-The project uses Ansible for version tracking, NOT for deployment:
-
-```bash
-cd automation
-./upgrade check   # Shows current vs latest versions in table format
-./upgrade manual  # Generates Terraform commands for upgrades
-```
-
-**Important**: Ansible does NOT apply upgrades. It generates safe `terraform apply -target` commands for manual execution. This prevents accidental breaking changes.
-
-**Chart Version Sources:**
-
-- Helm repos: Searched via `helm search repo`
-- OCI registries (PostgreSQL, n8n): "MANUAL_CHECK" status
-- Docker images: Always "PULL_LATEST"
+See "Docker MCP Gateway" in `CLAUDE.md` for the transport and `Host` header details.
 
 ### Module Standardization Contract
 
@@ -379,10 +323,10 @@ terraform apply -target="module.service-name"
 docker volume ls --filter label=project=homelab
 
 # Backup a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar czf /backup/calibre-config-backup.tar.gz -C /data .
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar czf /backup/calibre-backup.tar.gz -C /data .
 
 # Restore a volume
-docker run --rm -v homelab-calibre-web-config:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-config-backup.tar.gz -C /data
+docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alpine tar xzf /backup/calibre-backup.tar.gz -C /data
 ```
 
 ### PostgreSQL Access
@@ -578,7 +522,6 @@ module "my_service" {
 - `terraform init`: ~10 seconds (with provider downloads)
 - `terraform plan`: ~4 seconds
 - `terraform apply`: 2-5 minutes (NEVER CANCEL - set 10+ minute timeout)
-- `./upgrade check`: ~4.7 seconds
 - `kubectl` commands: 1-5 seconds
 
 **Long-running operations require explicit timeouts:**
@@ -598,9 +541,6 @@ terraform validate
 
 # Quick plan check (will fail without credentials, but syntax should be valid)
 terraform plan -input=false || echo "Expected to fail without credentials"
-
-# Ansible collection check
-cd automation && ./upgrade setup
 ```
 
 **GitHub Actions Integration:**
@@ -623,12 +563,6 @@ cd automation && ./upgrade setup
 - `modules/volume-management/`: Persistent storage management
 - `modules/postgresql/`: Shared database service
 - `modules/minio/`: S3-compatible object storage
-
-### Automation
-
-- `automation/upgrade`: Version management script
-- `automation/upgrade.yml`: Ansible playbook for updates
-- `automation/UPGRADE_SOP.md`: Detailed upgrade procedures
 
 ### Documentation
 
@@ -657,9 +591,6 @@ terraform apply  # NEVER CANCEL - 2-5 minutes
 # Check system health
 kubectl get pods -n homelab
 kubectl logs -n homelab -l app=cloudflared --tail=10
-
-# Version management
-cd automation && ./upgrade check
 
 # Access services
 curl -I https://homepage.yourdomain.com

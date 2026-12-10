@@ -120,6 +120,7 @@ PLIST
       launchctl unload '${self.triggers.plist_dest}' 2>/dev/null || true
       rm -f '${self.triggers.plist_dest}'
       rm -f '${self.triggers.textfile_dir}/docker_stats.prom'
+      rm -f '${self.triggers.textfile_dir}/smart.prom'
     EOT
   }
 }

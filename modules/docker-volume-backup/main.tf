@@ -1,4 +1,4 @@
-# Nightly backup of Mac Mini stateful data → MinIO (localhost) → (optionally) Synology.
+# Nightly backup of Mac Mini stateful data → Garage (on this Mac) → T7 mirror → Synology.
 # Mirrors the Pi's offen/docker-volume-backup module, retargeted with AWS_S3_PATH=mac and
 # the Mac's own volumes. Backs up the non-regenerable app volumes plus the Postgres logical
 # dump directory produced by the postgres-backup CronJob — so one tool ships both.
@@ -21,10 +21,12 @@ resource "docker_container" "backup" {
 
   env = [
     "BACKUP_CRON_EXPRESSION=${var.backup_schedule}",
-    "AWS_S3_BUCKET_NAME=${var.minio_bucket}",
-    "AWS_ACCESS_KEY_ID=${var.minio_access_key}",
-    "AWS_SECRET_ACCESS_KEY=${var.minio_secret_key}",
-    "AWS_ENDPOINT=${var.minio_endpoint}",
+    # offen sends no region setting, and Garage accepted its uploads without one (tested
+    # 2026-12-04 with this image version against :9002).
+    "AWS_S3_BUCKET_NAME=${var.s3_bucket}",
+    "AWS_ACCESS_KEY_ID=${var.s3_access_key}",
+    "AWS_SECRET_ACCESS_KEY=${var.s3_secret_key}",
+    "AWS_ENDPOINT=${var.s3_endpoint}",
     "AWS_ENDPOINT_PROTO=http",
     "AWS_S3_FORCE_PATH_STYLE=true",
     "AWS_S3_PATH=mac",
@@ -50,6 +52,13 @@ resource "docker_container" "backup" {
   volumes {
     volume_name    = "homelab-rss-manager-app-data"
     container_path = "/backup/rss-manager"
+    read_only      = true
+  }
+  # Notebook DB, page images and OCR text, split out of calibre's volume in 2026-10 and not
+  # backed up since.
+  volumes {
+    volume_name    = "homelab-personal-notebook-data"
+    container_path = "/backup/personal-notebook"
     read_only      = true
   }
 

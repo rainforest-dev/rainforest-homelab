@@ -127,23 +127,17 @@ resource "helm_release" "teleport" {
         enabled = false
       }
 
-      # Remove stale debug.sock on every pod start.
-      # macOS APFS via Docker Desktop virtiofs can't rebind a Unix socket left by
-      # a previous process, causing crash-loops on restart.
-      # Must be top-level `initContainers` — the chart silently ignores
-      # `auth.extraInitContainers`. The chart auto-mounts the `data` volume
-      # into every init container, so no explicit volumeMounts are needed.
-      initContainers = [
-        {
-          name    = "remove-stale-socket"
-          image   = "busybox:1.36"
-          command = ["sh", "-c", "rm -f /var/lib/teleport/debug.sock"]
-        }
-      ]
-
       # Auth service overrides
       auth = {
         teleportConfig = {
+          # The debug service puts a Unix socket at <data_dir>/debug.sock, which is on the T7.
+          # A socket left there by the previous pod can become impossible to stat from the
+          # Docker VM (`rm: can't stat ... Operation not supported`), so an init container that
+          # deleted it crash-looped and kept auth down from 2026-12-08 to 12-10. Without the
+          # debug service no socket is made there. `teleport debug` (live log level) is lost.
+          debug_service = {
+            enabled = false
+          }
           auth_service = {
             session_recording = "node"
             authentication = {
