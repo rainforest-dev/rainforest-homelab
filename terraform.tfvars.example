@@ -66,3 +66,6 @@ service_token_ids = []  # Add service token IDs here for programmatic access
 # teleport_github_organizations = ["your-github-org"]  # GitHub orgs allowed to access
 # Calibre library for personal-calibre (required; directory holding metadata.db)
 calibre_library_path = "/Volumes/YourDisk/Calibre"
+
+# Optional: lets personal-calibre send EPUBs to Readwise Books (token from readwise.io/access_token)
+# readwise_token = "..."

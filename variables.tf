@@ -541,3 +541,10 @@ variable "postgres_cutover" {
   type        = bool
   default     = false
 }
+
+variable "readwise_token" {
+  description = "Readwise access token for calibre's Send EPUB to Readwise Books; set in terraform.tfvars, never commit it"
+  type        = string
+  default     = ""
+  sensitive   = true
+}

@@ -63,6 +63,8 @@ resource "docker_container" "personal_calibre" {
       "NOTEBOOK_INTERNAL_URL=${var.notebook_internal_url}",
       "NOTEBOOK_MCP_SECRET=${var.notebook_mcp_secret}",
     ] : [],
+    # Turns on "Send EPUB" for the Readwise Books delivery; unset, that button answers 503.
+    var.readwise_token != "" ? ["READWISE_TOKEN=${var.readwise_token}"] : [],
   )
 
   # Calibre library — bind-mounted read-only so the app never modifies it
