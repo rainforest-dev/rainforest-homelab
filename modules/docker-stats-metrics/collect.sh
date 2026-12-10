@@ -9,6 +9,61 @@ OUTFILE="${TEXTFILE_DIR:-/opt/homebrew/var/node_exporter/textfile_collector}/doc
 TMPFILE="${OUTFILE}.tmp"
 DOCKER="${DOCKER_BIN:-/usr/local/bin/docker}"
 
+# ─── SMART of the internal SSD (every 15 min, not every run) ────────────────
+# Metric names match prometheus-community/smartctl_exporter, so the SMART alerts on the Pi
+# (rainforest-iot modules/smartctl-exporter) cover this disk too. Temperature is left out:
+# the Apple SSD idles around 60°C, over that chart's 60°C alert. The T7 is not covered:
+# macOS smartctl cannot read SMART through its USB bridge (GetLogPage fails).
+# smartctl exits non-zero on the Apple SSD (its error log page is unreadable), so the exit
+# code is ignored and the output is checked instead.
+smart_collect() {
+  local smartctl="${SMARTCTL_BIN:-/opt/homebrew/bin/smartctl}"
+  local out="${OUTFILE%/*}/smart.prom"
+  local dev="disk0"
+  if [ ! -x "$smartctl" ]; then rm -f "$out"; return 0; fi
+  if [ -f "$out" ] && [ -z "$(find "$out" -mmin +15 2>/dev/null)" ]; then
+    return 0
+  fi
+
+  local raw
+  raw=$("$smartctl" --json=g -a "$dev" 2>/dev/null || true)
+  get() { printf '%s\n' "$raw" | awk -v k="json.$1 = " 'index($0, k) == 1 { v = substr($0, length(k) + 1); sub(/;$/, "", v); print v; exit }'; }
+
+  local passed spare spare_thr used crit media errlog poh units_w units_r
+  passed=$(get smart_status.passed)
+  # No status: drop the file, so stale values are not served as current.
+  if [ -z "$passed" ]; then rm -f "$out"; return 0; fi
+  spare=$(get nvme_smart_health_information_log.available_spare)
+  spare_thr=$(get nvme_smart_health_information_log.available_spare_threshold)
+  used=$(get nvme_smart_health_information_log.percentage_used)
+  crit=$(get nvme_smart_health_information_log.critical_warning)
+  media=$(get nvme_smart_health_information_log.media_errors)
+  errlog=$(get nvme_smart_health_information_log.num_err_log_entries)
+  poh=$(get power_on_time.hours)
+  units_w=$(get nvme_smart_health_information_log.data_units_written)
+  units_r=$(get nvme_smart_health_information_log.data_units_read)
+
+  local l="device=\"${dev}\""
+  # Emit only the fields smartctl returned: an absent series, never a made-up 0.
+  m() { [ -n "$3" ] && printf '# TYPE %s %s\n%s{%s} %s\n' "$1" "$2" "$1" "$l" "$3"; return 0; }
+  {
+    m smartctl_device_smart_status gauge "$([ "$passed" = true ] && echo 1 || echo 0)"
+    m smartctl_device_percentage_used gauge "$used"
+    m smartctl_device_available_spare gauge "$spare"
+    m smartctl_device_available_spare_threshold gauge "$spare_thr"
+    m smartctl_device_critical_warning gauge "$crit"
+    m smartctl_device_media_errors counter "$media"
+    m smartctl_device_num_err_log_entries counter "$errlog"
+    m smartctl_device_power_on_seconds counter "${poh:+$(( poh * 3600 ))}"
+    # NVMe data units are 1000 sectors of 512 bytes.
+    m smartctl_device_bytes_written counter "${units_w:+$(( units_w * 512000 ))}"
+    m smartctl_device_bytes_read counter "${units_r:+$(( units_r * 512000 ))}"
+  } > "${out}.tmp" && mv "${out}.tmp" "$out"
+}
+# Before the Docker block: under set -e a failing docker stats would exit the script first.
+smart_collect || true
+
+
 {
   echo "# HELP docker_container_cpu_percent CPU usage percentage per container"
   echo "# TYPE docker_container_cpu_percent gauge"
@@ -68,63 +123,3 @@ DOCKER="${DOCKER_BIN:-/usr/local/bin/docker}"
 
 # Atomic replace so node_exporter never reads a partial file
 mv "$TMPFILE" "$OUTFILE"
-
-# ─── SMART of the internal SSD (every 15 min, not every run) ────────────────
-# Metric names match prometheus-community/smartctl_exporter, so the SMART alerts on the Pi
-# (rainforest-iot modules/smartctl-exporter) cover this disk too. Temperature is left out:
-# the Apple SSD idles around 60°C, over that chart's 60°C alert. The T7 is not covered:
-# macOS smartctl cannot read SMART through its USB bridge (GetLogPage fails).
-# smartctl exits non-zero on the Apple SSD (its error log page is unreadable), so the exit
-# code is ignored and the output is checked instead.
-smart_collect() {
-  local smartctl="${SMARTCTL_BIN:-/opt/homebrew/bin/smartctl}"
-  local out="${OUTFILE%/*}/smart.prom"
-  local dev="disk0"
-  [ -x "$smartctl" ] || return 0
-  if [ -f "$out" ] && [ -z "$(find "$out" -mmin +15 2>/dev/null)" ]; then
-    return 0
-  fi
-
-  local raw
-  raw=$("$smartctl" --json=g -a "$dev" 2>/dev/null || true)
-  get() { printf '%s\n' "$raw" | awk -v k="json.$1 = " 'index($0, k) == 1 { v = substr($0, length(k) + 1); sub(/;$/, "", v); print v; exit }'; }
-
-  local passed spare spare_thr used crit media errlog poh units_w units_r
-  passed=$(get smart_status.passed)
-  [ -n "$passed" ] || return 0
-  spare=$(get nvme_smart_health_information_log.available_spare)
-  spare_thr=$(get nvme_smart_health_information_log.available_spare_threshold)
-  used=$(get nvme_smart_health_information_log.percentage_used)
-  crit=$(get nvme_smart_health_information_log.critical_warning)
-  media=$(get nvme_smart_health_information_log.media_errors)
-  errlog=$(get nvme_smart_health_information_log.num_err_log_entries)
-  poh=$(get power_on_time.hours)
-  units_w=$(get nvme_smart_health_information_log.data_units_written)
-  units_r=$(get nvme_smart_health_information_log.data_units_read)
-
-  local l="device=\"${dev}\""
-  {
-    echo "# TYPE smartctl_device_smart_status gauge"
-    echo "smartctl_device_smart_status{${l}} $([ "$passed" = true ] && echo 1 || echo 0)"
-    echo "# TYPE smartctl_device_percentage_used gauge"
-    echo "smartctl_device_percentage_used{${l}} ${used:-0}"
-    echo "# TYPE smartctl_device_available_spare gauge"
-    echo "smartctl_device_available_spare{${l}} ${spare:-0}"
-    echo "# TYPE smartctl_device_available_spare_threshold gauge"
-    echo "smartctl_device_available_spare_threshold{${l}} ${spare_thr:-0}"
-    echo "# TYPE smartctl_device_critical_warning gauge"
-    echo "smartctl_device_critical_warning{${l}} ${crit:-0}"
-    echo "# TYPE smartctl_device_media_errors counter"
-    echo "smartctl_device_media_errors{${l}} ${media:-0}"
-    echo "# TYPE smartctl_device_num_err_log_entries counter"
-    echo "smartctl_device_num_err_log_entries{${l}} ${errlog:-0}"
-    echo "# TYPE smartctl_device_power_on_seconds counter"
-    echo "smartctl_device_power_on_seconds{${l}} $(( ${poh:-0} * 3600 ))"
-    # NVMe data units are 1000 sectors of 512 bytes.
-    echo "# TYPE smartctl_device_bytes_written counter"
-    echo "smartctl_device_bytes_written{${l}} $(( ${units_w:-0} * 512000 ))"
-    echo "# TYPE smartctl_device_bytes_read counter"
-    echo "smartctl_device_bytes_read{${l}} $(( ${units_r:-0} * 512000 ))"
-  } > "${out}.tmp" && mv "${out}.tmp" "$out"
-}
-smart_collect || true
