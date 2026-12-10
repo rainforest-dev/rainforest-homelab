@@ -258,3 +258,22 @@ kubectl logs -n homelab -l app.kubernetes.io/component=proxy --tail=50
 kubectl port-forward -n homelab svc/homelab-teleport-web 3080:3080
 # Then open http://localhost:3080
 ```
+
+### Auth stuck in `Init:CrashLoopBackOff` (2026-12-08 to 12-10)
+
+Up to 19.0.2 the auth pod had a `remove-stale-socket` init container that ran
+`rm -f /var/lib/teleport/debug.sock` before every start. Once the data moved to the T7 (#176),
+the socket left by the previous pod could no longer be stat'd from the Docker VM, and the init
+container failed on every start with `rm: can't stat '/var/lib/teleport/debug.sock': Operation not
+supported`. Auth stayed down, so the proxies waited on it and `tp.rainforest.tools` was down too.
+
+The debug service is now off (`debug_service.enabled: false`), so Teleport makes no socket in the
+data directory and nothing needs deleting. The cost is `teleport debug` (changing the log level
+without a restart); set `log.severity` and restart instead. Never add a Unix socket under a T7
+path again. A leftover `debug.sock` from before the fix is harmless; delete it from the Mac
+(not from a pod) if it is there:
+
+```bash
+T="/Volumes/Samsung T7 Touch/homelab-data/teleport"
+ls -l "$T/debug.sock" && rm "$T/debug.sock"
+```
