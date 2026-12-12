@@ -46,7 +46,7 @@ module "n8n_database" {
 
   service_name         = "n8n"
   database_name        = "n8n_db"
-  postgres_host        = local.postgres_host
+  postgres_host        = module.postgres.host
   postgres_user        = "postgres"
   postgres_secret_name = kubernetes_secret.postgres_auth.metadata[0].name
   postgres_secret_key  = "postgres-password"
@@ -457,17 +457,17 @@ resource "random_password" "my_service_password" {
 
 ```hcl
 module "my_service_database" {
-  count  = length(module.postgresql) > 0 ? 1 : 0
   source = "./modules/database-init"
 
   service_name          = "my-service"
   database_name         = "my_service_db"
   service_user          = "my_service_user"
   service_password      = random_password.my_service_password.result
-  postgres_secret_name  = module.postgresql[0].postgresql_secret_name
+  postgres_host         = module.postgres.host
+  postgres_secret_name  = kubernetes_secret.postgres_auth.metadata[0].name
   force_recreate        = "1"  # Increment to force recreation
 
-  depends_on = [module.postgresql]
+  depends_on = [module.postgres]
 }
 ```
 
@@ -477,16 +477,16 @@ module "my_service_database" {
 module "my_service" {
   # ... standard config ...
 
-  database_host        = module.postgresql[0].postgresql_host
+  database_host        = module.postgres.host
   database_name        = "my_service_db"
   database_user        = "my_service_user"
-  database_secret_name = module.postgresql[0].postgresql_secret_name
+  database_secret_name = kubernetes_secret.postgres_auth.metadata[0].name
 
   depends_on = [module.my_service_database]
 }
 ```
 
-**Critical dependency order**: `postgresql` → `database-init` → `service`
+**Critical dependency order**: `postgres` → `database-init` → `service`
 
 ## Common Issues and Solutions
 

@@ -142,7 +142,7 @@ locals {
     {
       whisper = {
         hostname    = "whisper"
-        service_url = "http://host.docker.internal:9090" # container publishes 9090; :9000 is MinIO
+        service_url = "http://host.docker.internal:9090" # container publishes 9090
         enable_auth = true                               # Protect with Zero Trust
         type        = "docker"
       }

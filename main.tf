@@ -375,7 +375,7 @@ module "whisper" {
   remote_api_key        = var.enable_asr_mlx ? random_password.asr_mlx_api_key[0].result : ""
 
   depends_on = [module.asr_mlx]
-  # Port 9000 reserved for MinIO (infrastructure > app).
+  # 9090: 9000 was MinIO's; whisper kept 9090 after MinIO was removed.
   # Cloudflare Tunnel routes to whisper.rainforest.tools regardless of port.
   external_port = 9090
   # An 18-minute recording peaked at 2.72 of 3 GiB on large-v3-turbo.

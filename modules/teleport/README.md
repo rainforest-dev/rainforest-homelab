@@ -207,7 +207,7 @@ metadata:
   name: homelab-postgres
 spec:
   protocol: postgres
-  uri: homelab-postgresql.homelab.svc.cluster.local:5432
+  uri: homelab-postgres.homelab.svc.cluster.local:5432
   admin_user:
     name: postgres
 EOF

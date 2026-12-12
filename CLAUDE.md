@@ -91,7 +91,7 @@ kubectl get pods -n homelab -l app=cloudflared
 kubectl logs -n homelab -l app=cloudflared
 
 # Get PostgreSQL password
-echo $(kubectl get secret --namespace homelab homelab-postgresql -o jsonpath="{.data.postgres-password}" | base64 --decode)
+echo $(kubectl get secret --namespace homelab homelab-postgresql-auth -o jsonpath="{.data.postgres-password}" | base64 --decode)
 ```
 
 ### Cloudflare Tunnel Operations
@@ -887,7 +887,8 @@ Postgres holds n8n's database (`n8n_db`, about 42 MB) and nothing else that is l
 the Docker Official Image as a plain StatefulSet (`modules/postgres`, `homelab-postgres`), with
 its data on the T7 at `homelab-data/postgres17`. No chart. It replaced the Bitnami chart
 (`bitnamilegacy/postgresql:16.2.0`, no longer updated) on 2026-12-05; that release was removed on
-2026-12-12.
+2026-12-12. Removing it deleted the PV object only (reclaim `Retain`): the old Postgres 16 data
+stays at `homelab-data/postgresql` on the T7 and can be deleted once `postgres17` has been checked.
 
 - **Password:** `random_password.postgres_password` in the root module, in the Secret
   `homelab-postgresql-auth` (old name kept: n8n, its database job and the nightly dump read it).

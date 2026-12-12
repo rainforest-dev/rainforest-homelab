@@ -29,7 +29,7 @@ variable "storage_path" {
 }
 
 variable "s3_port" {
-  description = "Host port of the S3 API (LoadBalancer). 9002, kept after the cutover: clients change key and region anyway, and MinIO holds 9000 until it is removed."
+  description = "Host port of the S3 API (LoadBalancer). 9002, kept after the cutover: clients change key and region anyway."
   type        = number
   default     = 9002
 }
