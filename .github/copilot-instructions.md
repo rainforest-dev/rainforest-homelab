@@ -46,9 +46,9 @@ module "n8n_database" {
 
   service_name         = "n8n"
   database_name        = "n8n_db"
-  postgres_host        = local.postgres_host
-  postgres_user        = module.postgresql.postgresql_username
-  postgres_secret_name = module.postgresql.postgresql_secret_name
+  postgres_host        = module.postgres.host
+  postgres_user        = "postgres"
+  postgres_secret_name = kubernetes_secret.postgres_auth.metadata[0].name
   postgres_secret_key  = "postgres-password"
   namespace            = kubernetes_namespace.homelab.metadata[0].name
   service_user         = "n8n_user"
@@ -333,21 +333,21 @@ docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alp
 
 ```bash
 # Get database password
-echo $(kubectl get secret --namespace homelab homelab-postgresql -o jsonpath="{.data.postgres-password}" | base64 --decode)
+echo $(kubectl get secret --namespace homelab homelab-postgresql-auth -o jsonpath="{.data.postgres-password}" | base64 --decode)
 
 # Connect to database
-kubectl run postgresql-client --rm --tty -i --restart='Never' --namespace homelab --image docker.io/bitnami/postgresql:15 --env="PGPASSWORD=$(kubectl get secret --namespace homelab homelab-postgresql -o jsonpath="{.data.postgres-password}" | base64 --decode)" --command -- psql --host homelab-postgresql --username postgres --dbname homelab --port 5432
+kubectl -n homelab exec -it homelab-postgres-0 -- psql -U postgres -d n8n_db
 ```
 
-### MinIO Object Storage
+### Garage Object Storage
 
 ```bash
-# Get MinIO credentials
-kubectl get secret --namespace homelab homelab-minio -o jsonpath="{.data.root-user}" | base64 --decode; echo
-kubectl get secret --namespace homelab homelab-minio -o jsonpath="{.data.root-password}" | base64 --decode; echo
+# Garage keys (S3 on host port 9002, region garage, path-style)
+terraform output garage_access_key
+terraform output -raw garage_secret_key
 
-# Access: https://minio.yourdomain.com (console)
-# S3 API: https://s3.yourdomain.com (applications)
+# Buckets
+kubectl -n homelab exec ds/homelab-garage -c garage -- /garage bucket list
 ```
 
 ## Service Development Patterns
@@ -457,17 +457,17 @@ resource "random_password" "my_service_password" {
 
 ```hcl
 module "my_service_database" {
-  count  = length(module.postgresql) > 0 ? 1 : 0
   source = "./modules/database-init"
 
   service_name          = "my-service"
   database_name         = "my_service_db"
   service_user          = "my_service_user"
   service_password      = random_password.my_service_password.result
-  postgres_secret_name  = module.postgresql[0].postgresql_secret_name
+  postgres_host         = module.postgres.host
+  postgres_secret_name  = kubernetes_secret.postgres_auth.metadata[0].name
   force_recreate        = "1"  # Increment to force recreation
 
-  depends_on = [module.postgresql]
+  depends_on = [module.postgres]
 }
 ```
 
@@ -477,16 +477,16 @@ module "my_service_database" {
 module "my_service" {
   # ... standard config ...
 
-  database_host        = module.postgresql[0].postgresql_host
+  database_host        = module.postgres.host
   database_name        = "my_service_db"
   database_user        = "my_service_user"
-  database_secret_name = module.postgresql[0].postgresql_secret_name
+  database_secret_name = kubernetes_secret.postgres_auth.metadata[0].name
 
   depends_on = [module.my_service_database]
 }
 ```
 
-**Critical dependency order**: `postgresql` → `database-init` → `service`
+**Critical dependency order**: `postgres` → `database-init` → `service`
 
 ## Common Issues and Solutions
 
@@ -561,8 +561,8 @@ terraform plan -input=false || echo "Expected to fail without credentials"
 
 - `modules/cloudflare-tunnel/`: External access and SSL termination
 - `modules/volume-management/`: Persistent storage management
-- `modules/postgresql/`: Shared database service
-- `modules/minio/`: S3-compatible object storage
+- `modules/postgres/`: PostgreSQL (official image), n8n's database
+- `modules/garage/`: S3 object storage for the backups
 
 ### Documentation
 

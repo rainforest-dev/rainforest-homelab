@@ -107,8 +107,6 @@ The module automatically creates ingress rules and DNS records for these service
 - **homepage**: `https://homepage.yourdomain.com`
 - **flowise**: `https://flowise.yourdomain.com`
 - **n8n**: `https://n8n.yourdomain.com`
-- **minio**: `https://minio.yourdomain.com` (console)
-- **s3**: `https://s3.yourdomain.com` (API)
 
 ## Cloudflare Permissions Required
 

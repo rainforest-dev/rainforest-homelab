@@ -13,14 +13,6 @@ locals {
       }
     },
 
-    {
-      minio = {
-        hostname    = "minio"
-        service_url = "http://homelab-minio-console.homelab.svc.cluster.local:9001"
-        enable_auth = true
-        type        = "kubernetes"
-      }
-    },
 
 
 
@@ -150,7 +142,7 @@ locals {
     {
       whisper = {
         hostname    = "whisper"
-        service_url = "http://host.docker.internal:9090" # container publishes 9090; :9000 is MinIO
+        service_url = "http://host.docker.internal:9090" # container publishes 9090
         enable_auth = true                               # Protect with Zero Trust
         type        = "docker"
       }

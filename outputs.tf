@@ -3,30 +3,20 @@
 output "postgresql_connection_info" {
   description = "PostgreSQL connection information"
   value = {
-    service_name = module.postgresql.service_name
-    port         = module.postgresql.postgresql_port
-    database     = module.postgresql.postgresql_database
-    username     = module.postgresql.postgresql_username
+    service_name = module.postgres.service_name
+    host         = module.postgres.host
+    port         = 5432
+    username     = "postgres"
   }
 }
 
 output "postgresql_admin_password" {
   description = "PostgreSQL admin password (sensitive)"
-  value       = module.postgresql.postgres_password
+  value       = random_password.postgres_password.result
   sensitive   = true
 }
 
 # Homepage outputs removed - homepage moved to rainforest-iot folder
-
-output "minio_connection_info" {
-  description = "MinIO connection information"
-  value = {
-    console_url  = "https://minio.${var.domain_suffix}"
-    access_key   = module.minio.access_key
-    service_name = module.minio.service_name
-    namespace    = module.minio.namespace
-  }
-}
 
 output "memories_mcp_secret" {
   description = "Shared secret between the OAuth Worker and the memories container (x-memories-gateway)"
@@ -72,12 +62,6 @@ output "service_auth_client_secret" {
 output "memories_auto_import" {
   description = "launchd job, runner and log locations for memories auto-import"
   value       = var.enable_memories_auto_import ? module.memories_auto_import[0] : null
-}
-
-output "minio_secret_key" {
-  description = "MinIO secret key (sensitive)"
-  value       = module.minio.secret_key
-  sensitive   = true
 }
 
 output "oauth_worker_url" {

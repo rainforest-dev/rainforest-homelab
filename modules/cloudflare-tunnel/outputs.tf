@@ -19,7 +19,6 @@ output "service_urls" {
     homepage = "https://homepage.${var.domain_suffix}"
     flowise  = "https://flowise.${var.domain_suffix}"
     n8n      = "https://n8n.${var.domain_suffix}"
-    minio    = "https://minio.${var.domain_suffix}"
   }
 }
 

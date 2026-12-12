@@ -19,11 +19,11 @@ This is a Terraform-based homelab infrastructure repository that deploys various
 ### Module Structure
 Each service is organized as a Terraform module in `modules/`:
 - `cloudflare-tunnel/`: Cloudflare Tunnel for secure external access with SSL certificates
-- `postgres/`: PostgreSQL from the Docker Official Image (n8n's database); `postgresql/` is the Bitnami release it replaces, see "Postgres"
+- `postgres/`: PostgreSQL from the Docker Official Image (n8n's database), see "Postgres"
 - `volume-management/`: Docker volume management for persistent storage
 - Application modules: `n8n/`, `whisper/`, `personal-calibre/`, `personal-notebook/`, `personal-memories/`, `library-hall/`, `rss-manager/`, `pomodoro/`
 - AI/ML services: `whisper/` (Speech-to-Text API using faster-whisper)
-- Object storage: `garage/` (S3 for the backups, data on the T7), replacing `minio/` (being retired, see "Object storage: MinIO to Garage")
+- Object storage: `garage/` (S3 for the backups, data on the T7), see "Object storage: Garage"
 - Windows PC: `windows-alloy/` (native Grafana Alloy), `windows-gpu-services/` (ComfyUI, Ollama, GPU Whisper), both installed over SSH
 
 ### Standardized Module Structure
@@ -91,7 +91,7 @@ kubectl get pods -n homelab -l app=cloudflared
 kubectl logs -n homelab -l app=cloudflared
 
 # Get PostgreSQL password
-echo $(kubectl get secret --namespace homelab homelab-postgresql -o jsonpath="{.data.postgres-password}" | base64 --decode)
+echo $(kubectl get secret --namespace homelab homelab-postgresql-auth -o jsonpath="{.data.postgres-password}" | base64 --decode)
 ```
 
 ### Cloudflare Tunnel Operations
@@ -832,37 +832,38 @@ header passes through, which n8n needs (`MCP-Protocol-Version`, `Mcp-Method`, `M
 - This is the only n8n MCP. The older catalog `n8n` server in the Docker MCP gateway
   (n8n-mcp 2.22.17, could not create workflows) was removed on 2026-12-05.
 
-## Object storage: MinIO to Garage
+## Object storage: Garage
 
-Community MinIO and `minio/mc` are no longer maintained, so the backup buckets move to Garage
-(`modules/garage`), installed from Garage's **official Helm chart** (repo
-`https://garagehq.deuxfleurs.fr/_helm`, chart `0.10.7` = Garage v2.6.0) with `singleNode: true`.
+Every backup bucket lives in Garage (`modules/garage`), installed from Garage's **official Helm
+chart** (repo `https://garagehq.deuxfleurs.fr/_helm`, chart `0.10.7` = Garage v2.6.0) with
+`singleNode: true`. It replaced MinIO, whose community edition and `minio/mc` are no longer
+maintained: clients moved on 2026-12-04/05 and `modules/minio` was removed on 2026-12-12.
 Stick to documented chart values; the three departures from its defaults are each forced by this
 Mac:
 
 - `image.repository = dxflrs/garage`: the chart defaults to the amd64-only image.
 - `deployment.kind = DaemonSet` with `persistence.*.hostPath` on the T7 (`homelab-data/garage/`):
-  the default StatefulSet keeps its PVCs inside the Docker Desktop VM, which a reset or the switch
-  to Docker VMM wipes. MinIO's data sits on such a PVC, which is why it goes first.
+  the default StatefulSet keeps its PVCs inside the Docker Desktop VM, which a Kubernetes reset
+  wipes.
 - `dbEngine = sqlite`: Garage's docs recommend it for durability; the default LMDB can corrupt on
   an unclean shutdown, and one node has no peer to rebuild from.
 
-| | MinIO (retiring) | Garage |
-|---|---|---|
-| S3 port on the host | `9000` (all interfaces) | `9002`, kept after cutover (LoadBalancer; the chart's web port `3902` is bound too, unused) |
-| Region clients must send | `minio` (ignored) | `garage` (required) |
-| Credentials | k8s secret `homelab-minio` | `terraform output garage_access_key` / `-raw garage_secret_key` |
-| Admin API, `/metrics` | console `:9001` | in the pod only (the chart does not expose `:3903`) |
-
-- **Keys:** one shared key, `GK` + 24 hex, imported by the `bootstrap` null_resource (the
-  quick-start CLI steps, since the chart creates no keys or buckets), which also creates every
-  bucket in `module.garage`'s `buckets` and grants the key read/write (not owner: the chart always
-  publishes the web port `3902`, and owner could turn on website mode). It re-runs only when the
-  Helm revision, the bucket list or the key changes, not on a pod restart or a reinstall back at
-  revision 1. If Garage ever loses its metadata, get the buckets back with
-  `terraform apply -replace=module.garage.null_resource.bootstrap` (the 2026-07 MinIO outage was
-  buckets silently lost on reinstall). Garage cannot take MinIO's `admin` key: clients switch
-  credentials at cutover, not only the endpoint.
+- **Endpoint:** S3 on the host at `:9002` (LoadBalancer; the chart's web port `3902` is bound too,
+  unused). Clients must send region `garage`, path-style. rclone: `provider = Other`,
+  `force_path_style = true`. The admin API and `/metrics` (`:3903`) stay inside the pod.
+- **Keys:** one shared key, `terraform output garage_access_key` / `-raw garage_secret_key`,
+  imported by the `bootstrap` null_resource (the quick-start CLI steps, since the chart creates no
+  keys or buckets), which also creates every bucket in `module.garage`'s `buckets` and grants the
+  key read/write (not owner: the chart always publishes the web port `3902`, and owner could turn
+  on website mode). It re-runs only when the Helm revision, the bucket list or the key changes. If
+  Garage ever loses its metadata, get the buckets back with
+  `terraform apply -replace=module.garage.null_resource.bootstrap`.
+- **Clients:** the Mac's docker-volume-backup and `backup-t7-sync` here; the Pi's Velero (BSL and
+  VSL region `garage`, `s3ForcePathStyle`, no `checksumAlgorithm`) and docker-volume-backup in
+  `rainforest-iot`. `backup-t7-sync` mirrors with `rclone sync`, an empty-source guard,
+  `--max-delete` and `--modify-window 1s` (the T7 keeps whole seconds, Garage milliseconds) into
+  `homelab-data/minio-backup/`, a folder that keeps its old name so the NAS copy and
+  `backup-monitor` carry on.
 - **Durability:** SQLite metadata, `metadata_fsync` and `data_fsync` on, metadata snapshots every
   6 h. One node means no replica to repair a lost block from, so every write is fsynced.
 - **Cluster-wide side effects of the chart:** it always enables `kubernetes_discovery`, installs a
@@ -871,56 +872,6 @@ Mac:
 - **CLI:** the image has no shell. `kubectl -n homelab exec ds/homelab-garage -c garage -- /garage status`
   (`bucket list`, `bucket info <b>`). The chart generates its RPC secret into the
   `homelab-garage-rpc-secret` Secret.
-- **Clients:** always path-style and region `garage`. rclone: `provider = Other`,
-  `force_path_style = true`.
-
-### Cutover (stage 1 of the Mac mini migration)
-
-1. **Apply** `module.garage` (alongside MinIO). The `bucket list` above shows the buckets.
-2. **Copy** every MinIO bucket with rclone and check it (MinIO stays live, nothing is deleted):
-   ```bash
-   RU=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootUser}' | base64 -d)
-   RP=$(kubectl get secret homelab-minio -n homelab -o jsonpath='{.data.rootPassword}' | base64 -d)
-   GK=$(terraform output -raw garage_access_key); GS=$(terraform output -raw garage_secret_key)
-   rc() { docker run --rm \
-     -e RCLONE_CONFIG_M_TYPE=s3 -e RCLONE_CONFIG_M_PROVIDER=Minio \
-     -e RCLONE_CONFIG_M_ENDPOINT=http://host.docker.internal:9000 \
-     -e RCLONE_CONFIG_M_ACCESS_KEY_ID="$RU" -e RCLONE_CONFIG_M_SECRET_ACCESS_KEY="$RP" \
-     -e RCLONE_CONFIG_G_TYPE=s3 -e RCLONE_CONFIG_G_PROVIDER=Other -e RCLONE_CONFIG_G_REGION=garage \
-     -e RCLONE_CONFIG_G_FORCE_PATH_STYLE=true -e RCLONE_CONFIG_G_ENDPOINT=http://host.docker.internal:9002 \
-     -e RCLONE_CONFIG_G_ACCESS_KEY_ID="$GK" -e RCLONE_CONFIG_G_SECRET_ACCESS_KEY="$GS" \
-     rclone/rclone:1 "$@"; }
-   rc lsd m:                      # every bucket here must be in module.garage's buckets
-   for b in default velero pi5-docker-backup mac-docker-backup; do
-     # An empty source would make sync empty Garage too, and check would then pass.
-     [ -n "$(rc lsf --max-depth 1 m:$b | head -1)" ] || { echo "m:$b is empty, skipped"; continue; }
-     rc sync m:$b g:$b && rc check --download m:$b g:$b
-   done
-   ```
-   `sync`, not `copy`, so a re-run also drops what MinIO's retention has pruned since, and the
-   `check` that follows does not fail on files only Garage still has. `--download` compares
-   contents: Velero and offen upload multipart, whose ETags are not MD5, so a plain `check`
-   would compare sizes only.
-   A bucket that `lsd` lists and `buckets` does not: add it to `buckets`, apply, then copy it.
-3. **Test the clients that cannot set much** before switching any of them: one manual offen
-   docker-volume-backup run against `:9002` (offen has no region setting, and Garage requires
-   `garage`), and a Velero BackupStorageLocation with `region: garage` and `s3ForcePathStyle`
-   (try without `checksumAlgorithm: ""` first; the AWS plugin lists it for Ceph and B2, not Garage).
-4. **PR 2** (this state) points every client at Garage, which **stays on `:9002`** (every client
-   changes key and region anyway, so moving ports buys nothing and would race MinIO's
-   LoadBalancer for `:9000`): the Mac's docker-volume-backup and `backup-t7-sync` (formerly
-   `minio-t7-sync`; `mc mirror` replaced by `rclone sync` with the empty-source guard and
-   `--max-delete` and `--modify-window 1s`: the T7 keeps whole seconds, Garage milliseconds), and the Pi's Velero (BSL and VSL region `garage`) and docker-volume-backup in
-   `rainforest-iot` (new endpoint port and key in its tfvars). `backup-monitor` only reads files
-   on the T7 and did not change. Tested 2026-12-04: offen v2.43.0 uploads to Garage with no
-   region setting, and Velero 1.18 with the AWS plugin 1.14.1 needs `region: garage` and
-   `s3ForcePathStyle` but no `checksumAlgorithm`.
-   Re-run the step 2 sync right before the apply, to pick up the night's backups. The public
-   `s3.` tunnel hostname, an unauthenticated route to MinIO's S3 API that no client used, is gone.
-5. **Verify:** one Velero backup, one Mac and Pi docker-volume-backup, then the T7 sync
-   (`kubectl -n homelab create job --from=cronjob/backup-t7-sync t7-sync-check`), and
-   `backup-monitor` passes. MinIO keeps running, unused, for a week as the way back, then
-   `modules/minio` and its `minio.` console route are removed.
 
 A one-off offen run needs `--entrypoint /usr/bin/backup`: the image's default entrypoint is the
 cron daemon, so `docker run … backup` just stays up.
@@ -934,52 +885,24 @@ Garage also will not stop by itself when the T7 fills; watch the T7 in node_expo
 
 Postgres holds n8n's database (`n8n_db`, about 42 MB) and nothing else that is live. It runs from
 the Docker Official Image as a plain StatefulSet (`modules/postgres`, `homelab-postgres`), with
-its data on the T7 at `homelab-data/postgres17`. No chart: the Bitnami chart it replaces
-(`modules/postgresql`, `homelab-postgresql`) pins `bitnamilegacy/postgresql:16.2.0`, which Bitnami
-no longer updates and may delete.
+its data on the T7 at `homelab-data/postgres17`. No chart. It replaced the Bitnami chart
+(`bitnamilegacy/postgresql:16.2.0`, no longer updated) on 2026-12-05; that release was removed on
+2026-12-12. Removing it deleted the PV object only (reclaim `Retain`): the old Postgres 16 data
+stays at `homelab-data/postgresql` on the T7 and can be deleted once `postgres17` has been checked.
 
+- **Password:** `random_password.postgres_password` in the root module, in the Secret
+  `homelab-postgresql-auth` (old name kept: n8n, its database job and the nightly dump read it).
+  `POSTGRES_PASSWORD` is read only at the first start on an empty directory, so never replace it.
 - **Minor upgrade:** change `image` in `modules/postgres/variables.tf` and apply.
-- **Major upgrade:** a new `data_host_path` (name it after the major), then dump and restore as
-  below. Never start a new major on an old data directory.
-- **Password:** `POSTGRES_PASSWORD` is read only at the first start on an empty directory.
-- **Not carried over:** `pg_cron` and `pgaudit` were preloaded by the Bitnami setup and never
-  used (no `cron` schema in any database, checked 2026-12-05).
-
-### Cutover from the Bitnami release (once)
-
-Both run side by side until `postgres_cutover = true`. The first apply only adds the new, empty
-Postgres; n8n keeps using the old one.
-
-1. Apply, then check the new pod is `Running` and owns its directory:
-   `kubectl -n homelab logs homelab-postgres-0 | tail -5` ends with
-   `database system is ready to accept connections`.
-2. Stop n8n so nothing writes during the copy: `kubectl -n homelab scale deploy homelab-n8n --replicas=0`.
-   Stay clear of the nightly dump (`postgres-backup`, 11:15 Taiwan time).
-3. Copy everything, roles and passwords included:
-   ```bash
-   kubectl -n homelab exec homelab-postgres-0 -- sh -c \
-     'PGPASSWORD="$POSTGRES_PASSWORD" pg_dumpall -h homelab-postgresql -U postgres | psql -U postgres -d postgres' \
-     2>&1 | grep -i error
-   ```
-   The only expected error is `role "postgres" already exists`.
-4. Compare both sides; the counts must match:
-   ```bash
-   for h in homelab-postgresql 127.0.0.1; do
-     kubectl -n homelab exec homelab-postgres-0 -- sh -c \
-       "PGPASSWORD=\"\$POSTGRES_PASSWORD\" psql -h $h -U postgres -d n8n_db -Atc 'select count(*) from workflow_entity; select count(*) from credentials_entity; select count(*) from execution_entity'"
-   done
-   ```
-5. Set `postgres_cutover = true` in `terraform.tfvars` and apply. n8n, its database job and the
-   nightly `postgres-backup` now use `homelab-postgres`, and the apply starts n8n again.
-   The plan should change only the n8n Deployment, its `database_init` job (replaced) and status
-   ConfigMap, and the CronJob's `PGHOST`. Run it from the usual checkout: a worktree elsewhere
-   also plans every resource that holds an absolute path for replacement.
-6. Open n8n, check the workflows and one credential, and run the dump once:
-   `kubectl -n homelab create job --from=cronjob/postgres-backup pg-dump-check`.
-
-**Way back:** set `postgres_cutover = false` and apply. The Bitnami release and its data directory
-(`homelab-data/postgresql`) are untouched by all of this. Anything n8n wrote after step 5 exists
-only in the new Postgres. Remove `modules/postgresql` a week after the cutover.
+- **Major upgrade:** a new `data_host_path` (name it after the major), then dump and restore.
+  Never start a new major on an old data directory. Stop n8n first
+  (`kubectl -n homelab scale deploy homelab-n8n --replicas=0`, clear of the 11:15 nightly dump),
+  copy with `pg_dumpall … | psql -U postgres -d postgres` (the only expected error is
+  `role "postgres" already exists`), compare `workflow_entity`, `credentials_entity` and
+  `execution_entity` counts on both sides, then apply. Plan from the usual checkout: a worktree
+  elsewhere also plans every resource that holds an absolute path for replacement.
+- **Not carried over from Bitnami:** `pg_cron` and `pgaudit` were preloaded and never used (no
+  `cron` schema in any database, checked 2026-12-05).
 
 ## Where Kubernetes data lives
 

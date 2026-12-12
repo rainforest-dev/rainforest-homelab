@@ -127,7 +127,7 @@ docker exec pg-restore-test psql -U postgres -d n8n_db -tAc 'select count(*) fro
 docker rm -f pg-restore-test
 
 # To restore into the LIVE cluster Postgres (destructive — coordinate downtime):
-#   gzip -dc "$DUMP" | kubectl exec -i -n homelab homelab-postgresql-0 -- \
+#   gzip -dc "$DUMP" | kubectl exec -i -n homelab homelab-postgres-0 -- \
 #     sh -c 'PGPASSWORD=$POSTGRES_PASSWORD psql -U postgres'
 ```
 

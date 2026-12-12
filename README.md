@@ -396,41 +396,24 @@ docker run --rm -v homelab-personal-calibre-app-data:/data -v $(pwd):/backup alp
 ### PostgreSQL
 ```bash
 # Get PostgreSQL password
-echo $(kubectl get secret --namespace homelab homelab-postgresql -o jsonpath="{.data.postgres-password}" | base64 --decode)
+echo $(kubectl get secret --namespace homelab homelab-postgresql-auth -o jsonpath="{.data.postgres-password}" | base64 --decode)
 
 # Connect to PostgreSQL
-kubectl run postgresql-client --rm --tty -i --restart='Never' --namespace homelab --image docker.io/bitnami/postgresql:15 --env="PGPASSWORD=$(kubectl get secret --namespace homelab homelab-postgresql -o jsonpath="{.data.postgres-password}" | base64 --decode)" --command -- psql --host homelab-postgresql --username postgres --dbname homelab --port 5432
+kubectl -n homelab exec -it homelab-postgres-0 -- psql -U postgres -d n8n_db
 ```
 
-### MinIO object storage
+### Garage object storage
 
-**Web Console**: Access via `https://minio.yourdomain.com` (configured in Cloudflare Tunnel)
-
-**S3 API Endpoint**: Access via `https://s3.yourdomain.com` for S3-compatible applications
+Backups only, no public route. See "Object storage: Garage" in CLAUDE.md.
 
 ```bash
-# Get MinIO credentials
-kubectl get secret --namespace homelab homelab-minio -o jsonpath="{.data.root-user}" | base64 --decode; echo
-kubectl get secret --namespace homelab homelab-minio -o jsonpath="{.data.root-password}" | base64 --decode; echo
+# Garage keys (S3 on host port 9002, region garage, path-style)
+terraform output garage_access_key
+terraform output -raw garage_secret_key
 
-# MinIO client configuration (mc)
-mc alias set homelab https://s3.yourdomain.com <access-key> <secret-key>
-
-# Create a bucket
-mc mb homelab/my-bucket
-
-# Upload files
-mc cp /path/to/file homelab/my-bucket/
-
-# List buckets
-mc ls homelab/
+# Buckets
+kubectl -n homelab exec ds/homelab-garage -c garage -- /garage bucket list
 ```
-
-**For Applications**: Use S3-compatible SDKs with:
-- **Endpoint**: `https://s3.yourdomain.com`
-- **Access Key**: Retrieved from Kubernetes secret
-- **Secret Key**: Retrieved from Kubernetes secret
-- **Region**: `us-east-1` (default)
 
 ## Project structure
 
@@ -446,9 +429,8 @@ mc ls homelab/
 └── modules/
     ├── volume-management/     # Docker volume management
     ├── cloudflare-tunnel/     # Cloudflare Tunnel for external access
-    ├── postgresql/           # PostgreSQL database
+    ├── postgres/             # PostgreSQL (official image)
     ├── garage/               # Garage S3 object storage for the backups
-    ├── minio/                # MinIO (being retired, replaced by Garage)
     ├── personal-calibre/     # Ebook library
     ├── personal-notebook/    # Notebook app
     ├── library-hall/         # Library front page
