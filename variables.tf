@@ -118,12 +118,6 @@ variable "default_storage_size" {
   default     = "10Gi"
 }
 
-variable "minio_storage_size" {
-  description = "Storage size for MinIO object storage"
-  type        = string
-  default     = "100Gi"
-}
-
 # Zero Trust Configuration
 variable "allowed_email_domains" {
   description = "List of email domains allowed to access services via Zero Trust"
@@ -534,12 +528,6 @@ variable "inbox_host_path" {
   description = "Shared iCloud inbox (one subfolder per target: bujo/, voice/, memories/); ~ is expanded on the host running Terraform"
   type        = string
   default     = "~/Library/Mobile Documents/com~apple~CloudDocs/Inbox"
-}
-
-variable "postgres_cutover" {
-  description = "Point n8n, its database job and the nightly dump at the official-image Postgres (module.postgres) instead of the Bitnami one. Set it only after copying the data; see \"Postgres\" in CLAUDE.md."
-  type        = bool
-  default     = false
 }
 
 variable "readwise_token" {

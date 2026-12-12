@@ -14,24 +14,35 @@ resource "kubernetes_namespace" "homelab" {
 
 
 
-# PostgreSQL Helm Chart with External Storage
-module "postgresql" {
-  source = "./modules/postgresql"
+# Postgres superuser password. It used to live in module.postgresql (the Bitnami chart,
+# removed 2026-12); the Secret keeps its old name because n8n, the database job and the
+# nightly dump all read it. The password only seeds initdb, so it must never change.
+resource "random_password" "postgres_password" {
+  length  = 20
+  special = true
+}
 
-  project_name = var.project_name
-  environment  = var.environment
-  namespace    = kubernetes_namespace.homelab.metadata[0].name
+resource "kubernetes_secret" "postgres_auth" {
+  metadata {
+    name      = "${var.project_name}-postgresql-auth"
+    namespace = kubernetes_namespace.homelab.metadata[0].name
+  }
 
-  # PostgreSQL configuration
-  postgres_database     = "homelab"
-  cpu_limit             = 1000
-  memory_limit          = 512
-  storage_size          = "20Gi"
-  external_storage_path = var.external_storage_path
+  data = {
+    postgres-password = random_password.postgres_password.result
+  }
 
+  type = "Opaque"
+}
 
-  # Monitoring
-  enable_metrics = false
+moved {
+  from = module.postgresql.random_password.postgres_password
+  to   = random_password.postgres_password
+}
+
+moved {
+  from = module.postgresql.kubernetes_secret.postgresql_auth
+  to   = kubernetes_secret.postgres_auth
 }
 
 # Docker MCP Gateway runs as a launchd host service (the "managed" gateway), NOT a
@@ -66,20 +77,15 @@ module "oauth_worker" {
   n8n_mcp_token  = var.n8n_mcp_token
 }
 
-# PostgreSQL from the Docker Official Image, replacing the Bitnami chart above.
-# Both run until var.postgres_cutover is true and the data has been copied
-# (see "Postgres" in CLAUDE.md); the Bitnami release is removed afterwards.
+# PostgreSQL from the Docker Official Image (postgres:17), data on the T7. It replaced the
+# Bitnami chart on 2026-12-05; see "Postgres" in CLAUDE.md.
 module "postgres" {
   source = "./modules/postgres"
 
   project_name         = var.project_name
   namespace            = kubernetes_namespace.homelab.metadata[0].name
   data_host_path       = "${var.external_storage_path}/postgres17"
-  password_secret_name = module.postgresql.postgresql_secret_name
-}
-
-locals {
-  postgres_host = var.postgres_cutover ? module.postgres.host : module.postgresql.postgresql_host
+  password_secret_name = kubernetes_secret.postgres_auth.metadata[0].name
 }
 
 # n8n Database Self-Registration
@@ -88,9 +94,9 @@ module "n8n_database" {
 
   service_name         = "n8n"
   database_name        = "n8n_db"
-  postgres_host        = local.postgres_host
-  postgres_user        = module.postgresql.postgresql_username
-  postgres_secret_name = module.postgresql.postgresql_secret_name
+  postgres_host        = module.postgres.host
+  postgres_user        = "postgres"
+  postgres_secret_name = kubernetes_secret.postgres_auth.metadata[0].name
   postgres_secret_key  = "postgres-password"
   namespace            = kubernetes_namespace.homelab.metadata[0].name
 
@@ -112,28 +118,14 @@ module "n8n_database" {
 
   force_recreate = "1" # Initial creation
 
-  depends_on = [module.postgresql]
+  depends_on = [module.postgres]
 }
 
 
 
-module "minio" {
-  source = "./modules/minio"
 
-  project_name         = var.project_name
-  environment          = var.environment
-  enable_persistence   = var.enable_persistence
-  storage_size         = var.minio_storage_size
-  cpu_limit            = var.default_cpu_limit
-  memory_limit         = var.default_memory_limit
-  chart_repository     = "https://charts.min.io/"
-  chart_version        = "5.4.0"
-  use_external_storage = true # Enable external storage on Samsung T7
-}
-
-# Garage replaces MinIO (stage 1 of the Mac mini migration), from its official Helm chart. It
-# runs alongside MinIO on :9002, and stays there after every client is switched; then the minio
-# module goes. Data and metadata live on the T7.
+# Garage, the S3 store for every backup, from its official Helm chart. It replaced MinIO
+# (removed 2026-12) and serves S3 on :9002. Data and metadata live on the T7.
 module "garage" {
   source     = "./modules/garage"
   depends_on = [kubernetes_namespace.homelab]
@@ -342,8 +334,8 @@ module "n8n" {
   database_name    = "n8n_db"
   service_user     = "n8n_user"
   service_password = random_password.n8n_password.result
-  postgres_host    = local.postgres_host
-  postgres_user    = module.postgresql.postgresql_username
+  postgres_host    = module.postgres.host
+  postgres_user    = "postgres"
 
   # Encryption
   encryption_key = var.n8n_encryption_key
@@ -351,7 +343,7 @@ module "n8n" {
   # Shared inbox: only the iCloud Inbox/ folder is mounted into the pod
   inbox_host_path = pathexpand(var.inbox_host_path)
 
-  depends_on = [module.postgresql, module.n8n_database]
+  depends_on = [module.postgres, module.n8n_database]
 }
 
 # Homepage moved to rainforest-iot folder
@@ -576,7 +568,7 @@ resource "docker_container" "dockerproxy" {
 module "postgres_backup" {
   source         = "./modules/postgres-backup"
   namespace      = kubernetes_namespace.homelab.metadata[0].name
-  postgres_host  = local.postgres_host
+  postgres_host  = module.postgres.host
   dump_host_path = "${var.external_storage_path}/postgres-backups"
 }
 

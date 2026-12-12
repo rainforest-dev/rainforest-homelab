@@ -13,14 +13,6 @@ locals {
       }
     },
 
-    {
-      minio = {
-        hostname    = "minio"
-        service_url = "http://homelab-minio-console.homelab.svc.cluster.local:9001"
-        enable_auth = true
-        type        = "kubernetes"
-      }
-    },
 
 
 
