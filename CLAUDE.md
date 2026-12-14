@@ -752,8 +752,9 @@ are unreachable from outside. The control plane is at `agentmem.rainforest.tools
   `claude setup-token` (the container cannot use the host's login).
 - **Hermes:** plugin `hindsight` in `local_external` mode against `http://127.0.0.1:8888`, bank
   `personal`. Setup, checks and memory numbers: `modules/hindsight/README.md`.
-- **Order:** none: one `terraform apply` creates the containers, banks, tunnel route, DNS, Worker
-  domains and key. Rebuild the Worker bundle first (see "OAuth Worker deploy").
+- **Order:** rebuild the Worker bundle before the plan (see "OAuth Worker deploy"); then one
+  `terraform apply` creates the containers, banks, tunnel route, DNS, Worker domains and key. An
+  old bundle applies cleanly but has no `agentmem-*` routes, so those hosts answer 404.
 
 ## Library MCP (behind the OAuth Worker)
 
