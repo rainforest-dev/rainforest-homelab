@@ -45,8 +45,10 @@ the host's `claude auth login` cannot be used: the container runs the Linux CLI 
 claude setup-token        # prints sk-ant-oat01-...; put it in terraform.tfvars as hindsight_llm_api_key
 ```
 
-Upstream calls this provider personal-use only and documents it for Linux hosts; Docker on a
-Mac with the bundled CLI is not an upstream recipe, so check the first retain (below). Usage
+Upstream calls this provider personal-use only and documents it for Linux hosts. Docker on this
+Mac with the bundled CLI works: verified 2026-12-14, a synchronous retain extracted one fact in
+under a minute (5.6k input tokens) and the log says `Claude Code connection verified
+successfully`. The startup warning about Anthropic's terms is expected. Usage
 counts against the subscription. There is no work bank: work memory stays on the company side,
 and what both sides can use is imported into `shared` by hand.
 
@@ -56,7 +58,7 @@ Embeddings and reranking run inside the image (the full image), so nothing else 
 
 Upstream: API 1.5 GB minimum, 2 GB recommended (idle 0.8-1.0 GB, 1.2-1.5 GB under load);
 PostgreSQL 512 MB minimum, 1 GB recommended. Limits are 2Gi and 1Gi, all inside the Docker
-Desktop VM. Measure after a week with `docker stats --no-stream homelab-hindsight homelab-hindsight-db`.
+Desktop VM. Measured 2026-12-14 right after the first retain: API 560 MiB, PostgreSQL 52 MiB. Measure after a week with `docker stats --no-stream homelab-hindsight homelab-hindsight-db`.
 
 ## Backups
 
