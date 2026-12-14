@@ -32,6 +32,9 @@ locals {
     # The n8n MCP access token (n8n → Settings → Instance-level MCP). The Worker sends it as
     # "Authorization: Bearer <token>" to n8n's /mcp-server/http.
     var.enable_n8n_mcp ? { N8N_MCP_TOKEN = var.n8n_mcp_token } : {},
+    # The Hindsight API key. The Worker sends it as "Authorization: Bearer <key>" for every
+    # agentmem-<bank>-mcp host.
+    length(var.agentmem_banks) > 0 ? { AGENTMEM_API_KEY = var.agentmem_gateway_key } : {},
   )
 
   # Every binding object has the same keys so the list has one element type.
@@ -50,6 +53,7 @@ locals {
     },
     var.enable_memories_mcp ? { memories_mcp_gateway = "memories-mcp" } : {},
     var.enable_n8n_mcp ? { n8n_mcp_gateway = "n8n-mcp" } : {},
+    { for bank in var.agentmem_banks : "agentmem_${bank}_mcp_gateway" => "agentmem-${bank}-mcp" },
   )
 }
 
@@ -75,6 +79,10 @@ resource "cloudflare_workers_script" "oauth_gateway" {
     precondition {
       condition     = local.bundle_exists
       error_message = "No Worker bundle at ${local.bundle_path}. Build it: cd workers/oauth-gateway && npm ci && npx wrangler deploy --dry-run --outdir dist"
+    }
+    precondition {
+      condition     = length(var.agentmem_banks) == 0 || var.agentmem_gateway_key != ""
+      error_message = "agentmem_banks is set but agentmem_gateway_key is empty: the Worker would answer 503 on every agentmem host."
     }
   }
 }

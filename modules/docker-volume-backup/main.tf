@@ -62,6 +62,17 @@ resource "docker_container" "backup" {
     read_only      = true
   }
 
+  # Further volumes, each under /backup/<name>. A container that must be stopped for a
+  # consistent copy carries the docker-volume-backup.stop-during-backup label (hindsight-db).
+  dynamic "volumes" {
+    for_each = var.extra_volumes
+    content {
+      volume_name    = volumes.value
+      container_path = "/backup/${volumes.key}"
+      read_only      = true
+    }
+  }
+
   # Postgres logical dumps (all n8n/flowise data) produced by the postgres-backup CronJob.
   volumes {
     host_path      = var.postgres_dump_host_path

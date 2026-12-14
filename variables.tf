@@ -257,6 +257,19 @@ variable "kb_readwise_path" {
   default     = "/Users/rainforest/Library/Mobile Documents/iCloud~md~obsidian/Documents/rainforest-obsidian/readwise"
 }
 
+variable "enable_agentmem" {
+  description = "Deploy Hindsight (shared agent memory) with the personal and shared banks, their MCP hosts agentmem-<bank>-mcp.<domain> and the control plane at agentmem.<domain>"
+  type        = bool
+  default     = false
+}
+
+variable "hindsight_llm_api_key" {
+  description = "Hindsight's LLM credential. For the default claude-code provider: the token `claude setup-token` prints. Set in terraform.tfvars, never commit it"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "enable_personal_memories" {
   description = "Deploy the personal-memories album"
   type        = bool

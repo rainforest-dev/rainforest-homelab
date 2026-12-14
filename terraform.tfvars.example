@@ -67,3 +67,7 @@ calibre_library_path = "/Volumes/YourDisk/Calibre"
 
 # Optional: lets personal-calibre send EPUBs to Readwise Books (token from readwise.io/access_token)
 # readwise_token = "..."
+
+# Shared agent memory (Hindsight, modules/hindsight). Needs the LLM token below.
+# enable_agentmem       = true
+# hindsight_llm_api_key = "sk-ant-oat01-..."  # from `claude setup-token`; never commit it
