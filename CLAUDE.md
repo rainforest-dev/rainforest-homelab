@@ -390,7 +390,7 @@ Worker is guarding the route; it does **not** prove the backend is reachable.
 Verify the authenticated path separately.
 
 **OAuth Worker discovery (`@cloudflare/workers-oauth-provider` 1.x).** Each host
-(`docker-mcp`, `calibre-mcp`, `memories-mcp`) is its own issuer and protected resource
+(`docker-mcp`, `calibre-mcp`, `memories-mcp`, `agentmem-*-mcp`, …) is its own issuer and protected resource
 (`https://<host>/mcp`), served by a separate provider instance in one Worker over the shared
 `OAUTH_KV`. A token is bound to the host it was issued for and is refused on the others. Each
 host serves RFC 8414 metadata at `/.well-known/oauth-authorization-server` and RFC 9728 metadata
@@ -642,7 +642,7 @@ bundle's hash, so an unchanged bundle plans no change.
   and the next apply would replace it. `wrangler dev` is fine.
 - **Bindings:** `OAUTH_KV`, the `vars` (`GITHUB_CALLBACK_URL`, `ALLOWED_GITHUB_LOGINS`), and the
   gateway secrets as `secret_text` (`CALIBRE_`, `LIBRARY_`, `MEMORIES_GATEWAY_SECRET`,
-  `N8N_MCP_TOKEN`). `wrangler.jsonc` keeps the same KV id, vars, compatibility date and flags for
+  `N8N_MCP_TOKEN`, `AGENTMEM_API_KEY`). `wrangler.jsonc` keeps the same KV id, vars, compatibility date and flags for
   `wrangler dev`; change both together.
 - **GitHub secrets** (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_ENCRYPTION_KEY`) stay
   `wrangler secret put` secrets, outside Terraform. The upload names them as `inherit` bindings,
