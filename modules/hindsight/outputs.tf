@@ -15,7 +15,8 @@ output "ui_tunnel_service_url" {
 
 output "bank_ids" {
   description = "Banks this module created"
-  value       = keys(var.banks)
+  # From the bank resources, so routes to a bank wait until its tool allowlist is set.
+  value = keys(terraform_data.bank)
 }
 
 output "db_volume_name" {
