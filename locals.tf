@@ -94,6 +94,26 @@ locals {
       }
     } : {},
 
+    # Shared agent memory. The Worker sends each agentmem-<bank>-mcp host to /mcp/<bank>/ with
+    # the Hindsight API key; this rule matches only those bank endpoints, so the REST API, the
+    # multi-bank /mcp/ and any bank not configured stay unreachable from outside.
+    var.enable_agentmem ? {
+      "agentmem-internal" = {
+        hostname    = "agentmem-internal"
+        service_url = module.hindsight[0].tunnel_service_url
+        enable_auth = false # The OAuth Worker sends the API key; Hindsight answers 401 without it
+        type        = "docker"
+        path        = "^/mcp/(${join("|", module.hindsight[0].bank_ids)})/?$"
+      }
+      # The control plane (web UI), for reviewing memories and promoting them into shared.
+      "agentmem" = {
+        hostname    = "agentmem"
+        service_url = module.hindsight[0].ui_tunnel_service_url
+        enable_auth = true
+        type        = "docker"
+      }
+    } : {},
+
     {
       "library-mcp-internal" = {
         hostname    = "library-mcp-internal"

@@ -96,3 +96,9 @@ output "garage_secret_key" {
   value       = module.garage.secret_key
   sensitive   = true
 }
+
+output "agentmem_api_key" {
+  description = "Bearer key of the Hindsight API (Hermes's HINDSIGHT_API_KEY). Read with: terraform output -raw agentmem_api_key"
+  value       = var.enable_agentmem ? random_password.agentmem_api_key[0].result : null
+  sensitive   = true
+}

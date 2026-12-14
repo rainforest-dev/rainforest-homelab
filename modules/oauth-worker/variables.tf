@@ -89,3 +89,16 @@ variable "allowed_github_logins" {
   type        = string
   default     = "rainforest-dev"
 }
+
+variable "agentmem_banks" {
+  description = "Hindsight banks to publish as agentmem-<bank>-mcp.<domain>; each must have a matching entry in workers/oauth-gateway/src/backends.ts. Empty turns agentmem off"
+  type        = list(string)
+  default     = []
+}
+
+variable "agentmem_gateway_key" {
+  description = "Hindsight API key the Worker sends as \"Authorization: Bearer <key>\" to agentmem-internal; required when agentmem_banks is not empty"
+  type        = string
+  default     = ""
+  sensitive   = true
+}

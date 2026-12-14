@@ -41,3 +41,9 @@ variable "postgres_dump_host_path" {
   description = "Host dir where the pg_dumpall CronJob writes; mounted read-only and shipped with the volumes"
   type        = string
 }
+
+variable "extra_volumes" {
+  description = "More Docker volumes to back up, keyed by the folder name they get in the archive"
+  type        = map(string)
+  default     = {}
+}
