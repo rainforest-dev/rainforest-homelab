@@ -66,7 +66,7 @@ Desktop VM. Measured 2026-12-14 right after the first retain: API 560 MiB, Postg
 `docker-volume-backup.stop-during-backup`), then starts it again. The archive goes to Garage and
 the T7 like the other volumes. The T7 is not encrypted.
 The API container stays up while the database is stopped, so MCP calls, Hermes retain/recall
-and consolidation fail for those few minutes; Hermes logs the failure and carries on.
+and consolidation fail for those few minutes.
 
 ## Check after an apply
 
