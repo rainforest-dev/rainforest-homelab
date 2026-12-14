@@ -49,7 +49,7 @@ export const BACKENDS: Record<string, Backend> = {
 	// Shared agent memory (Hindsight), one host per bank. Each host reaches only its own bank's
 	// MCP endpoint, and the tunnel rule on agentmem-internal matches nothing else. Hindsight
 	// checks the API key; each bank's own tool allowlist keeps shared read-only.
-	...agentmemBackends(["personal", "shared", "work"]),
+	...agentmemBackends(["personal", "shared"]),
 };
 
 function agentmemBackends(banks: string[]): Record<string, Backend> {

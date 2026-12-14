@@ -10,7 +10,6 @@ const PUBLIC_HOSTS = new Set([
 	// Terraform attaches a host only for a bank it created (modules/oauth-worker agentmem_banks).
 	"agentmem-personal-mcp.rainforest.tools",
 	"agentmem-shared-mcp.rainforest.tools",
-	"agentmem-work-mcp.rainforest.tools",
 ]);
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);

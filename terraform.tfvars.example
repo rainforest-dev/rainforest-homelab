@@ -71,4 +71,3 @@ calibre_library_path = "/Volumes/YourDisk/Calibre"
 # Shared agent memory (Hindsight, modules/hindsight). Needs the LLM token below.
 # enable_agentmem       = true
 # hindsight_llm_api_key = "sk-ant-oat01-..."  # from `claude setup-token`; never commit it
-# enable_agentmem_work  = false

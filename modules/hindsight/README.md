@@ -16,8 +16,7 @@ in conversation; Obsidian stays the place for reviewed notes.
 | Bank | Who connects | MCP tools |
 |---|---|---|
 | `personal` | claude.ai, Claude Code (personal), Hermes (REST on loopback) | read + `retain` |
-| `shared` | every agent | read only (`recall`, `reflect`, …); you promote memories into it in the UI |
-| `work` | only with `enable_agentmem_work = true` | read + `retain` |
+| `shared` | every agent, work agents included | read only (`recall`, `reflect`, …); you promote or import memories into it in the UI |
 
 Each bank's `mcp_enabled_tools` is Hindsight's own allowlist: any other tool returns an error,
 so agents cannot delete memories, clear a bank, or edit its config or mission. The control plane
@@ -48,8 +47,8 @@ claude setup-token        # prints sk-ant-oat01-...; put it in terraform.tfvars 
 
 Upstream calls this provider personal-use only and documents it for Linux hosts; Docker on a
 Mac with the bundled CLI is not an upstream recipe, so check the first retain (below). Usage
-counts against the subscription. One LLM serves every bank: Hindsight has no per-bank provider
-without a custom image (its `bank-llm-routing` extension is not on PyPI).
+counts against the subscription. There is no work bank: work memory stays on the company side,
+and what both sides can use is imported into `shared` by hand.
 
 Embeddings and reranking run inside the image (the full image), so nothing else is called.
 

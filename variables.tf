@@ -263,12 +263,6 @@ variable "enable_agentmem" {
   default     = false
 }
 
-variable "enable_agentmem_work" {
-  description = "Also create the work bank and agentmem-work-mcp.<domain>. Its content goes through the same LLM as the other banks"
-  type        = bool
-  default     = false
-}
-
 variable "hindsight_llm_api_key" {
   description = "Hindsight's LLM credential. For the default claude-code provider: the token `claude setup-token` prints. Set in terraform.tfvars, never commit it"
   type        = string
