@@ -324,6 +324,16 @@ resource "random_password" "agentmem_api_key" {
   count   = var.enable_agentmem ? 1 : 0
   length  = 48
   special = false
+
+  lifecycle {
+    # The cloudflare-tunnel module creates the agentmem control plane's Access application only
+    # when allowed_email_domains is set. Without one the UI, which holds the API key, would be
+    # public.
+    precondition {
+      condition     = length(var.allowed_email_domains) > 0
+      error_message = "enable_agentmem needs allowed_email_domains: without it agentmem.<domain> (the Hindsight control plane) gets no Access application and is public."
+    }
+  }
 }
 
 # Read by PostgreSQL only at the first start on an empty volume: never replace it.

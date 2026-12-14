@@ -185,6 +185,15 @@ resource "docker_container" "hindsight" {
     label = "service"
     value = "hindsight"
   }
+
+  lifecycle {
+    # A precondition, not a variable validation: one that reads another variable needs
+    # Terraform 1.9, and the root allows 1.8.
+    precondition {
+      condition     = var.llm_api_key != "" || !contains(["claude-code", "anthropic", "openai"], var.llm_provider)
+      error_message = "llm_api_key is required for this provider (for claude-code: run `claude setup-token` and put the token in terraform.tfvars as hindsight_llm_api_key)."
+    }
+  }
 }
 
 # Terraform destroys the container before creating its new image; this dependent's destroy runs first, so the pull goes here.

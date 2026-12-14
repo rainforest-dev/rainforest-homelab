@@ -97,11 +97,6 @@ variable "llm_api_key" {
   type        = string
   default     = ""
   sensitive   = true
-
-  validation {
-    condition     = var.llm_api_key != "" || !contains(["claude-code", "anthropic", "openai"], var.llm_provider)
-    error_message = "llm_api_key is required for this provider (for claude-code: run `claude setup-token` and put the token in terraform.tfvars as hindsight_llm_api_key)."
-  }
 }
 
 variable "timezone" {
