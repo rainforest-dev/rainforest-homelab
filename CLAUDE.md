@@ -25,6 +25,7 @@ Each service is organized as a Terraform module in `modules/`:
 - AI/ML services: `whisper/` (Speech-to-Text API using faster-whisper)
 - Shared agent memory: `hindsight/` (Hindsight, agentmem), see "Shared agent memory"
 - Object storage: `garage/` (S3 for the backups, data on the T7), see "Object storage: Garage"
+- Teleport Machine ID: `tbot-agent/` (launchd tbot; agent identity that reaches only the Tainan NAS, see its README)
 - Windows PC: `windows-alloy/` (native Grafana Alloy), `windows-gpu-services/` (ComfyUI, Ollama, GPU Whisper), both installed over SSH
 
 ### Standardized Module Structure

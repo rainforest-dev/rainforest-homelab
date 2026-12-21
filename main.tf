@@ -431,6 +431,19 @@ module "asr_mlx" {
   api_key = random_password.asr_mlx_api_key[0].result
 }
 
+# Machine ID for agent sessions on this Mac: a bot that reaches only the Tainan NAS
+# (the hop to the Tainan Pi 4), so agents stop depending on your 12 h tsh login.
+module "tbot_agent" {
+  count  = var.enable_teleport && var.enable_tbot_agent ? 1 : 0
+  source = "./modules/tbot-agent"
+
+  proxy_address   = "tp.${var.domain_suffix}"
+  namespace       = kubernetes_namespace.homelab.metadata[0].name
+  auth_deployment = "${var.project_name}-teleport-auth"
+
+  depends_on = [module.teleport]
+}
+
 module "whisper" {
   source = "./modules/whisper"
 
