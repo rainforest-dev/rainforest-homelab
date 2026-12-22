@@ -56,7 +56,9 @@ locals {
 }
 
 # tctl reads the resource from stdin, so neither the secret nor a temp file reaches the pod's
-# command line or disk.
+# command line or disk. `create -f` overwrites, so a changed role or bot is updated in place:
+# this resource has no destroy step, and replacing it never deletes the live bot, whose
+# running tbot would then hold a stale identity. Deletion is `null_resource.teardown`.
 resource "null_resource" "role_and_bot" {
   triggers = {
     role       = sha256(local.role)
@@ -78,17 +80,11 @@ resource "null_resource" "role_and_bot" {
     }
   }
 
-  provisioner "local-exec" {
-    when    = destroy
-    command = <<-EOT
-      kubectl exec -n ${self.triggers.namespace} deploy/${self.triggers.deployment} -- tctl rm bot/${self.triggers.name} || true
-      kubectl exec -n ${self.triggers.namespace} deploy/${self.triggers.deployment} -- tctl rm role/${self.triggers.name} || true
-    EOT
-  }
 }
 
-# Created once. Re-creating the token would reset its bound keypair and recovery count, so
-# a change to recovery_limit is made with `tctl edit token/<name>`, not here.
+# Created once: ignore_changes keeps any later edit from re-running `tctl create -f`, which
+# would reset the token's bound keypair and recovery count. Change recovery_limit with
+# `tctl edit token/<name>`; rotate the secret as the README's "Rotating the secret" says.
 resource "null_resource" "token" {
   triggers = {
     secret     = sha256(random_password.registration_secret.result)
@@ -102,12 +98,42 @@ resource "null_resource" "token" {
     environment = { TOKEN = local.token }
   }
 
-  provisioner "local-exec" {
-    when    = destroy
-    command = "kubectl exec -n ${self.triggers.namespace} deploy/${self.triggers.deployment} -- tctl rm token/${self.triggers.name} || true"
+  lifecycle {
+    ignore_changes = all
   }
 
   depends_on = [null_resource.role_and_bot]
+}
+
+# Deletes the token, bot and role only when the module itself goes away (enable_tbot_agent =
+# false). Its triggers never change with the role or the secret. "not found" is fine; any
+# other failure (auth pod down, cluster unreachable) fails the destroy, so Terraform keeps
+# the state instead of forgetting resources that are still live in Teleport.
+resource "null_resource" "teardown" {
+  triggers = {
+    name       = var.name
+    namespace  = var.namespace
+    deployment = var.auth_deployment
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = <<-EOT
+      set -e
+      for r in token/${self.triggers.name} bot/${self.triggers.name} role/${self.triggers.name}; do
+        if ! out=$(kubectl exec -n ${self.triggers.namespace} deploy/${self.triggers.deployment} -- tctl rm "$r" 2>&1); then
+          if printf '%s' "$out" | grep -qi 'not found'; then
+            echo "$r: already gone"
+          else
+            printf '%s\n' "$out" >&2
+            exit 1
+          fi
+        fi
+      done
+    EOT
+  }
+
+  depends_on = [null_resource.role_and_bot, null_resource.token]
 }
 
 resource "local_sensitive_file" "registration_secret" {
