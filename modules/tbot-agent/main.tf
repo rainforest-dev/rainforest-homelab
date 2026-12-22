@@ -82,8 +82,9 @@ resource "null_resource" "role_and_bot" {
 
 }
 
-# Created once: ignore_changes keeps any later edit from re-running `tctl create -f`, which
-# would reset the token's bound keypair and recovery count. Change recovery_limit with
+# Created once: ignoring the secret keeps a new secret from re-running `tctl create -f`, which
+# would reset the token's bound keypair and recovery count. A new name, namespace or
+# deployment still makes a new token (and teardown removes the old one). Change recovery_limit with
 # `tctl edit token/<name>`; rotate the secret as the README's "Rotating the secret" says.
 resource "null_resource" "token" {
   triggers = {
@@ -99,7 +100,7 @@ resource "null_resource" "token" {
   }
 
   lifecycle {
-    ignore_changes = all
+    ignore_changes = [triggers["secret"]]
   }
 
   depends_on = [null_resource.role_and_bot]

@@ -76,10 +76,12 @@ launchctl bootout gui/$(id -u)/tools.rainforest.tbot-agent-tainan
 rm -rf ~/Library/Application\ Support/tbot/agent-tainan/storage
 terraform apply \
   -replace='module.tbot_agent[0].random_password.registration_secret' \
-  -replace='module.tbot_agent[0].null_resource.token'
+  -replace='module.tbot_agent[0].null_resource.token' \
+  -replace='module.tbot_agent[0].null_resource.launchd'
 ```
 
-The apply writes the new secret and token and loads the job again, so tbot joins fresh.
+The apply writes the new secret and token, and replacing `launchd` loads the job again (its
+triggers are the plist and config, which a new secret does not change), so tbot joins fresh.
 Replacing the token without clearing the storage leaves tbot holding a keypair the new token
 does not know, and its next rejoin fails.
 
