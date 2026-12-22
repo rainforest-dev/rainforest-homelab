@@ -59,6 +59,32 @@ recovery error; raise `spec.bound_keypair.recovery.limit` with
 `kubectl exec -it -n homelab deploy/homelab-teleport-auth -- tctl edit token/agent-tainan`.
 Terraform does not recreate the token, because that resets the bound keypair.
 
+## Changing the role or bot
+
+Edit `logins` or `node_labels` and apply: `tctl create -f` overwrites the role and bot in
+place, nothing is deleted, and the running tbot picks up the new role at its next renewal
+(at most 20 minutes). Only `enable_tbot_agent = false` deletes them, together with the token.
+
+## Rotating the secret, or rejoining from scratch
+
+The registration secret is used once, at the first join; after that tbot proves itself with
+the keypair in its storage directory. To start over (a lost storage directory, a recovery
+limit you would rather reset than raise, or a secret you want rotated):
+
+```bash
+launchctl bootout gui/$(id -u)/tools.rainforest.tbot-agent-tainan
+rm -rf ~/Library/Application\ Support/tbot/agent-tainan/storage
+terraform apply \
+  -replace='module.tbot_agent[0].random_password.registration_secret' \
+  -replace='module.tbot_agent[0].null_resource.token' \
+  -replace='module.tbot_agent[0].null_resource.launchd'
+```
+
+The apply writes the new secret and token, and replacing `launchd` loads the job again (its
+triggers are the plist and config, which a new secret does not change), so tbot joins fresh.
+Replacing the token without clearing the storage leaves tbot holding a keypair the new token
+does not know, and its next rejoin fails.
+
 ## Versions
 
 tbot comes with the Homebrew `teleport` formula, pinned with tsh (18.x) while the cluster
