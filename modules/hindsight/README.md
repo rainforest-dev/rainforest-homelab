@@ -110,3 +110,28 @@ launchctl kickstart -k gui/$(id -u)/ai.hermes.gateway
 The plugin retains each turn's user and assistant text plus one line per tool call, never tool
 output. The `personal` mission keeps only what Rainforest says; other people's Discord messages
 are covered by the same mission, not by a filter.
+
+## Shared agent memory: Hindsight (`agentmem`, behind the OAuth Worker)
+
+`modules/hindsight` (with `enable_agentmem = true`) runs Hindsight and PostgreSQL + pgvector on
+`127.0.0.1` only. One bank per scope, one public host per bank:
+`https://agentmem-personal-mcp.rainforest.tools/mcp` and `agentmem-shared-mcp`. There is no work
+bank: work memory stays on the company side, and work agents connect only to `shared`
+(read-only), which Rainforest fills by hand. The Worker routes each host (never
+`?backend=`) to `https://agentmem-internal.rainforest.tools/mcp/<bank>/`, whose tunnel rule
+matches only the configured banks' `/mcp/<bank>/`, so the REST API and the multi-bank `/mcp/`
+are unreachable from outside. The control plane is at `agentmem.rainforest.tools` behind Access.
+
+- **Auth:** Hindsight's built-in API key (`ApiKeyTenantExtension`). The Worker drops the
+  client's token and sends `Authorization: Bearer <key>` (`AGENTMEM_API_KEY`, from
+  `random_password.agentmem_api_key`; read it with `terraform output -raw agentmem_api_key`).
+  A Worker that routes agentmem with no key answers 503.
+- **Read-only shared:** each bank's `mcp_enabled_tools` allowlist, set by Terraform with the
+  missions (`local.agentmem_banks` in `main.tf`). It covers MCP only; REST stays loopback.
+- **LLM:** `claude-code` on the Claude subscription with `hindsight_llm_api_key` from
+  `claude setup-token` (the container cannot use the host's login).
+- **Hermes:** plugin `hindsight` in `local_external` mode against `http://127.0.0.1:8888`, bank
+  `personal`. Setup, checks and memory numbers: `modules/hindsight/README.md`.
+- **Order:** rebuild the Worker bundle before the plan (see "OAuth Worker deploy" in `workers/oauth-gateway/README.md`); then one
+  `terraform apply` creates the containers, banks, tunnel route, DNS, Worker domains and key. An
+  old bundle applies cleanly but has no `agentmem-*` routes, so those hosts answer 404.

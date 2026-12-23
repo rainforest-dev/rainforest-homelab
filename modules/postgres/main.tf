@@ -3,7 +3,7 @@
 # No chart: the Bitnami chart this replaces pinned an image Bitnami has since
 # moved to an unsupported "legacy" repository with no updates. An upgrade here
 # is a new image tag (minor) or a dump and restore into a new data directory
-# (major). See "Postgres" in CLAUDE.md.
+# (major). See README.md.
 
 locals {
   name = "${var.project_name}-postgres"

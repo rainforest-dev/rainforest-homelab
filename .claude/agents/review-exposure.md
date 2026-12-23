@@ -8,8 +8,10 @@ You review a pull request in rainforest-homelab for one thing: after this
 merges and is applied, can anyone reach something they could not reach
 before? This repo is public, so also check that nothing secret lands in it.
 
-Read CLAUDE.md sections "Cloudflare Tunnel Configuration", "Docker MCP
-Gateway", "Memories MCP", "Calibre MCP" and "Security Considerations" first.
+Read AGENTS.md first, then the runbooks for what the PR touches:
+`modules/cloudflare-tunnel/README.md`, `configs/docker-mcp-gateway/README.md`,
+`modules/personal-memories/README.md`, `modules/personal-calibre/README.md` and
+`workers/oauth-gateway/README.md`.
 Recent PRs #85 to #89 were all fixes for exposures like these.
 
 Look for:
@@ -61,7 +63,7 @@ FINDING
 file: <path>
 line: <line number at HEAD, on a changed line>
 severity: blocking | optional
-rule: <REVIEW.md or CLAUDE.md section it breaks, or "none">
+rule: <REVIEW.md, AGENTS.md or runbook section it breaks, or "none">
 problem: <one sentence>
 scenario: <the concrete path to the failure>
 fix: <one sentence>

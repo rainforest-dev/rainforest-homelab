@@ -191,3 +191,125 @@ terraform apply -target="module.cloudflare_tunnel"
 3. Add to Zero Trust applications (if authentication needed)
 4. Run `terraform apply`</content>
 <parameter name="filePath">/Users/rainforest/Repositories/rainforest-homelab/modules/cloudflare-tunnel/README.md
+
+## Cloudflare Tunnel Configuration
+
+**IMPORTANT**: The repository uses a **centralized service configuration pattern** via `locals.tf`. All service configurations are defined in one place and automatically propagate to tunnel ingress, DNS records, and Zero Trust policies.
+
+**To add a new service:**
+
+1. **Add service configuration to `locals.tf`**:
+```hcl
+services = merge(
+  # ... existing services ...
+
+  var.enable_my_service ? {
+    "my-service" = {
+      hostname    = "my-service"
+      service_url = "http://my-service.homelab.svc.cluster.local:8080"
+      enable_auth = true  # Enable Zero Trust authentication
+      type        = "kubernetes"  # or "docker" for Docker containers
+    }
+  } : {},
+)
+```
+
+2. **The `cloudflare-tunnel` module automatically creates**:
+   - Tunnel ingress rules (from `service_url`)
+   - DNS CNAME records (from `hostname`)
+   - Zero Trust applications (when `enable_auth = true` and email domains configured)
+
+**Service Configuration Options:**
+- `hostname`: Subdomain for the service (e.g., "my-service" → "my-service.yourdomain.com")
+- `service_url`: Internal service URL (Kubernetes service or Docker host)
+- `enable_auth`: Enable/disable Zero Trust authentication
+- `type`: "kubernetes" or "docker" (for documentation)
+- `internal`: Set to `true` to skip DNS record creation and the Access application (for OAuth Worker proxy pattern)
+- `path`: Regex the request path must match. Several entries may share a `hostname`: each
+  hostname's path rules are emitted before its catch-all (no `path`), whatever their key order.
+  Give every entry after the first on a hostname `internal = true`, so the hostname gets one DNS
+  record and one Access application, which covers all its paths.
+
+**For Docker containers**, use `host.docker.internal` to route to Docker host:
+```hcl
+service_url = "http://host.docker.internal:8083"  # For Docker containers
+```
+
+**For Kubernetes services**, use the internal DNS format:
+```hcl
+service_url = "http://service-name.homelab.svc.cluster.local:port"
+```
+
+This pattern ensures consistency and eliminates the need to update multiple locations when adding services.
+
+- `http_host_header`: Rewrite the `Host` sent to the origin. Needed by origins that
+  reject unexpected `Host` values — see the Docker MCP Gateway's DNS-rebinding guard.
+- `origin_server_name`: SNI and certificate name for an `https://` origin. cloudflared verifies
+  every HTTPS origin, and it dials the cluster DNS name, which is not on the certificate, so set
+  the public hostname here (Teleport's `tp` entry does). Never set `noTLSVerify` instead.
+- `no_tls_verify`: skip that check. Only `tp` uses it, and only with `teleport_direct_access = false`,
+  when Teleport has no cert-manager certificate and serves a self-signed one. With direct access on,
+  the tunnel path to Teleport depends on that Certificate being Ready: a failed DNS-01 issuance or
+  renewal makes `tp` 502 through Cloudflare too (`kubectl get certificate -n homelab`).
+
+**⚠️ The remote tunnel config overrides the ConfigMap — edit the right one.**
+
+Ingress is defined in **two** places in `modules/cloudflare-tunnel/main.tf`:
+
+| Resource | Authoritative? |
+|---|---|
+| `cloudflare_zero_trust_tunnel_cloudflared_config.homelab` (API-managed) | **YES** |
+| `kubectl_manifest.cloudflared_config` (the `cloudflared-config` ConfigMap) | No |
+
+The Deployment passes `--config /etc/cloudflared/config/config.yaml`, which makes
+the ConfigMap *look* authoritative. It is not: this tunnel has a remote
+configuration, and cloudflared fetches and applies that instead, logging
+`Updated to new configuration ... version=N` at startup. **Editing only the
+ConfigMap silently does nothing** — a live `kubectl patch` of it was verified to
+have zero effect. Per-route options must go in the remote config resource, which
+means a `terraform apply`. Both are kept in sync so the local file is correct if
+the remote config is ever removed.
+
+To see what cloudflared is actually serving:
+```bash
+kubectl logs -n homelab -l app=cloudflared --tail=100 | grep -o "Updated to new configuration.*version=[0-9]*"
+```
+
+**Cloudflare Tunnel Features:**
+- **Automatic SSL**: Real certificates from Cloudflare for all services
+- **Zero Trust Ready**: Email authentication for sensitive services  
+- **Global CDN**: Fast access via Cloudflare's global network
+- **DDoS Protection**: Enterprise-grade security included
+- **Hidden Infrastructure**: Home IP never exposed
+- **High Availability**: Multiple tunnel connections for redundancy
+
+
+## Zero Trust Authentication (2-Step Deployment)
+
+**Step 1: Basic deployment** (no authentication required)
+- Deploy with empty `allowed_email_domains = []` in `terraform.tfvars`
+- Services are publicly accessible via HTTPS with real SSL certificates
+- Perfect for testing and initial setup
+
+**Step 2: Enable authentication** (optional but recommended)
+1. **Enable Cloudflare Access**:
+   - Go to https://dash.cloudflare.com/ → Zero Trust → Settings
+   - Enable "Access" (requires billing info, but Zero Trust is free for up to 50 users)
+2. **Configure authentication** in `terraform.tfvars`:
+   ```hcl
+   # Option A: Domain-specific (recommended for security)
+   allowed_email_domains = ["yourdomain.com"]  # Only allow emails from your domain
+   allowed_emails        = []                  # Or specific emails if needed
+   
+   # Option B: Public email providers (less secure)
+   allowed_email_domains = ["gmail.com"]       # Allow any Gmail addresses
+   allowed_emails        = ["user@domain.com"] # Specific emails
+   ```
+3. **Deploy authentication**: `terraform apply`
+
+**Zero Trust Features:**
+- **Email Verification**: Users must verify their email before accessing services
+- **Session Management**: 24-hour sessions (configurable)
+- **CORS Support**: Modern web applications work properly
+- **Domain Restrictions**: Limit access by email domain or specific addresses
+- **Access Policies**: Granular control per service
