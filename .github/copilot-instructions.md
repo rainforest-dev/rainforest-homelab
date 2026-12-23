@@ -269,7 +269,7 @@ When `oauth_client_id` is configured, the system deploys TWO components:
    - Stores sessions in KV namespace
    - Proxies authenticated requests to gateway
 
-See "Docker MCP Gateway" in `CLAUDE.md` for the transport and `Host` header details.
+See `configs/docker-mcp-gateway/README.md` for the transport and `Host` header details.
 
 ### Module Standardization Contract
 
@@ -567,7 +567,7 @@ terraform plan -input=false || echo "Expected to fail without credentials"
 ### Documentation
 
 - `README.md`: User-focused documentation
-- `CLAUDE.md`: AI assistant guidance
+- `AGENTS.md`: AI assistant guidance
 - `SECURITY.md`: Security guidelines
 
 ## Critical Security Considerations

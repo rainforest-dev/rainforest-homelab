@@ -1,6 +1,6 @@
 ---
 name: review-apply-safety
-description: Reviews a homelab PR for what `terraform apply` will actually do to running services and data, and for CLAUDE.md runbooks the change makes wrong. Use when *.tf, modules/, workers/, configs/ or CLAUDE.md change.
+description: Reviews a homelab PR for what `terraform apply` will actually do to running services and data, and for runbooks (AGENTS.md, module READMEs, docs/) the change makes wrong. Use when *.tf, modules/, workers/, configs/, docs/ or AGENTS.md change.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -27,9 +27,9 @@ Look for:
   rebuilding the Worker bundle before `terraform apply`)
 - provider or module version bumps without a matching `.terraform.lock.hcl`
   change, or the reverse
-- behaviour the PR changes while CLAUDE.md, a module README or the PR body
-  still describes the old behaviour, ports, flags or commands. CLAUDE.md is the
-  runbook agents follow, so a stale "measured" claim there is blocking.
+- behaviour the PR changes while AGENTS.md, a runbook README or the PR body
+  still describes the old behaviour, ports, flags or commands. Those are the
+  runbooks agents follow, so a stale "measured" claim there is blocking.
 
 ## How to work
 
@@ -56,7 +56,7 @@ FINDING
 file: <path>
 line: <line number at HEAD, on a changed line>
 severity: blocking | optional
-rule: <REVIEW.md or CLAUDE.md section it breaks, or "none">
+rule: <REVIEW.md, AGENTS.md or runbook section it breaks, or "none">
 problem: <one sentence>
 scenario: <the concrete path to the failure>
 fix: <one sentence>

@@ -9,17 +9,17 @@ subagents before it opens a PR.
 |---|---|---|
 | `review-correctness` | anything | Does the change do what it says without breaking what it touches? |
 | `review-exposure` | `*.tf`, `modules/**`, `workers/**`, `configs/**`, `scripts/**`, any docs or example file | After apply, can anyone reach something new? Does a secret land in this public repo? |
-| `review-apply-safety` | `*.tf`, `.terraform.lock.hcl`, `modules/**`, `workers/**`, `configs/**`, `CLAUDE.md`, module READMEs | What will apply really do to running services and data, and is the runbook still true? |
+| `review-apply-safety` | `*.tf`, `.terraform.lock.hcl`, `modules/**`, `workers/**`, `configs/**`, `docs/**`, `AGENTS.md`, `CLAUDE.md`, module READMEs | What will apply really do to running services and data, and is the runbook still true? |
 
 ## Rules reviewers cite
 
-- CLAUDE.md "Cloudflare Tunnel Configuration", including "The remote tunnel config
+- `modules/cloudflare-tunnel/README.md` "Cloudflare Tunnel Configuration", including "The remote tunnel config
   overrides the ConfigMap"
-- CLAUDE.md "Docker MCP Gateway" (loopback binding, Host header rewrite, reload with
+- `configs/docker-mcp-gateway/README.md` (loopback binding, Host header rewrite, reload with
   `bootout`/`bootstrap`, not `kickstart`)
-- CLAUDE.md "Memories MCP" and "Calibre MCP" (`^/mcp$` tunnel rules, gateway secret,
-  `127.0.0.1` publishing) and "OAuth Worker deploy" (Terraform uploads the Worker; never `wrangler deploy`)
-- CLAUDE.md "Security Considerations"
+- `modules/personal-memories/README.md` and `modules/personal-calibre/README.md` (`^/mcp$` tunnel rules, gateway secret,
+  `127.0.0.1` publishing) and `workers/oauth-gateway/README.md` "OAuth Worker deploy" (Terraform uploads the Worker; never `wrangler deploy`)
+- AGENTS.md "Traps that fail silently or lose data" and "Security Considerations"
 
 ## Severity
 

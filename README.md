@@ -404,7 +404,7 @@ kubectl -n homelab exec -it homelab-postgres-0 -- psql -U postgres -d n8n_db
 
 ### Garage object storage
 
-Backups only, no public route. See "Object storage: Garage" in CLAUDE.md.
+Backups only, no public route. See `modules/garage/README.md`.
 
 ```bash
 # Garage keys (S3 on host port 9002, region garage, path-style)
@@ -425,7 +425,7 @@ kubectl -n homelab exec ds/homelab-garage -c garage -- /garage bucket list
 ├── versions.tf                # Provider configurations
 ├── terraform.tfvars          # Environment-specific values
 ├── terraform.tfvars.example  # Example configuration
-├── CLAUDE.md                  # AI assistant guidance
+├── AGENTS.md                  # AI agent guidance (CLAUDE.md imports it)
 └── modules/
     ├── volume-management/     # Docker volume management
     ├── cloudflare-tunnel/     # Cloudflare Tunnel for external access
@@ -436,7 +436,7 @@ kubectl -n homelab exec ds/homelab-garage -c garage -- /garage bucket list
     ├── library-hall/         # Library front page
     ├── n8n/                  # n8n automation
     ├── teleport/             # Teleport access
-    └── ...                   # see modules/ and CLAUDE.md for the rest
+    └── ...                   # see modules/ and AGENTS.md for the rest
 ```
 
 ### Module layout
@@ -507,7 +507,7 @@ This repository follows security best practices for infrastructure code. Please 
 ## Support
 
 For issues and questions:
-- Check the `CLAUDE.md` file for AI assistant guidance
+- Check the `AGENTS.md` file for AI assistant guidance
 - Review Terraform documentation
 - Check service-specific documentation in module directories
 - For security concerns, see [`SECURITY.md`](SECURITY.md)

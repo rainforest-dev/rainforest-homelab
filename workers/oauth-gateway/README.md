@@ -41,8 +41,7 @@ wrangler secret put COOKIE_ENCRYPTION_KEY # add any random string here e.g. open
 - Update the Wrangler file with the KV ID
 
 #### Deploy & Test
-Deploy the MCP server to make it available on your workers.dev domain 
-` wrangler deploy`
+Do not run `wrangler deploy` here: Terraform uploads this Worker (see "OAuth Worker deploy" below).
 
 Test the remote server using [Inspector](https://modelcontextprotocol.io/docs/tools/inspector): 
 
@@ -142,3 +141,56 @@ The MCP Remote library enables your server to expose tools that can be invoked b
 - Provides a structured way to define tools
 - Handles serialization and deserialization of requests and responses
 - Maintains the Server-Sent Events (SSE) connection between clients and your server
+
+## MCP Client Authentication
+
+MCP clients sign in through the OAuth Worker (`workers/oauth-gateway`): they register themselves
+with Dynamic Client Registration at `/register`, then the user signs in with GitHub. Only the
+logins in `ALLOWED_GITHUB_LOGINS` get a token. Nothing to configure in the client beyond the URL:
+
+```json
+{ "mcpServers": { "docker-remote": { "type": "http", "url": "https://docker-mcp.rainforest.tools/mcp" } } }
+```
+
+For local development, `http://localhost:3101/mcp` reaches the gateway directly. Never put a
+client ID or secret in this file: the repo is public.
+
+### OAuth Worker deploy
+
+`modules/oauth-worker` owns the Worker `homelab-oauth-gateway`: its code
+(`cloudflare_workers_script`), bindings and custom domains. Terraform uploads a bundle; it does not
+build one, so build before every plan that should ship code changes:
+
+```bash
+cd workers/oauth-gateway && npm ci && npx wrangler deploy --dry-run --outdir dist && cd -
+terraform plan
+```
+
+The plan fails with the build command if `dist/index.js` is missing. `content_sha256` is the
+bundle's hash, so an unchanged bundle plans no change.
+
+- **Never `wrangler deploy`** this Worker. It would upload a version Terraform does not know about,
+  and the next apply would replace it. `wrangler dev` is fine.
+- **Bindings:** `OAUTH_KV`, the `vars` (`GITHUB_CALLBACK_URL`, `ALLOWED_GITHUB_LOGINS`), and the
+  gateway secrets as `secret_text` (`CALIBRE_`, `LIBRARY_`, `MEMORIES_GATEWAY_SECRET`,
+  `N8N_MCP_TOKEN`, `AGENTMEM_API_KEY`). `wrangler.jsonc` keeps the same KV id, vars, compatibility date and flags for
+  `wrangler dev`; change both together.
+- **GitHub secrets** (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_ENCRYPTION_KEY`) stay
+  `wrangler secret put` secrets, outside Terraform. The upload names them as `inherit` bindings,
+  which carry each value from the previous version; `bindings_inherit = "strict"` fails the upload
+  (error 10057) rather than silently dropping one. To rotate one, `wrangler secret put` it.
+- **Provider v5** (since 2026-12): requires Terraform 1.8 or later (`moved` across resource
+  types, `removed`).
+- **Migrating a v4 state to v5** (done 2026-12-05; only a state restored from before that needs
+  it): the `removed` blocks cannot run on their own. Terraform still decodes each old instance
+  first, and v5 refuses them: zone-scoped `cloudflare_zero_trust_access_policy` ("Cannot migrate
+  zone-scoped Access policy without account_id") and `cloudflare_workers_domain` /
+  `cloudflare_workers_secret` ("no schema available"). Back up the state and drop them by hand,
+  which forgets them without touching Cloudflare, exactly what the `removed` blocks intend:
+  ```bash
+  cp terraform.tfstate terraform.tfstate.pre-v5-$(date +%Y%m%d-%H%M%S)
+  terraform state list \
+    | grep -E 'cloudflare_zero_trust_access_policy\.|cloudflare_workers_domain\.|cloudflare_workers_secret\.' \
+    | tr '\n' '\0' | xargs -0 terraform state rm
+  terraform plan
+  ```

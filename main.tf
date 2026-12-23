@@ -81,7 +81,7 @@ module "oauth_worker" {
 }
 
 # PostgreSQL from the Docker Official Image (postgres:17), data on the T7. It replaced the
-# Bitnami chart on 2026-12-05; see "Postgres" in CLAUDE.md.
+# Bitnami chart on 2026-12-05; see modules/postgres/README.md.
 module "postgres" {
   source = "./modules/postgres"
 

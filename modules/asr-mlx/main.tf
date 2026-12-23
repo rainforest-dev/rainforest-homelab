@@ -19,7 +19,7 @@ resource "null_resource" "uv_sync" {
   provisioner "local-exec" {
     command = <<-EOT
       set -e
-      test -x "${var.llama_swap_bin}" || { echo "asr-mlx: ${var.llama_swap_bin} missing; install it as in CLAUDE.md, 'Qwen3-ASR on the host'" >&2; exit 1; }
+      test -x "${var.llama_swap_bin}" || { echo "asr-mlx: ${var.llama_swap_bin} missing; install it as in modules/whisper/README.md, 'Qwen3-ASR on the host'" >&2; exit 1; }
       UV_PROJECT_ENVIRONMENT="${local.venv_dir}" uv sync --frozen --project "${local.module_dir}"
       "${local.venv_python}" -c "from huggingface_hub import snapshot_download; snapshot_download('${var.model_repo}')"
       mkdir -p "${local.log_dir}"
