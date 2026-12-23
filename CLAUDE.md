@@ -1253,6 +1253,12 @@ so the SMART alerts of rainforest-iot's `modules/smartctl-exporter` cover it. It
 skipped. Temperature is left out: the Apple SSD idles near 60°C, the chart's alert threshold. The T7
 has no SMART here: macOS smartctl cannot read it through the USB bridge, so watch its free space.
 
+**Time Machine:** the same job writes `time_machine.prom` every 5 minutes: the last good backup as
+`backup_last_success_timestamp_seconds{backup="time-machine"}`, which the Pi's `SiteBackupStale` alert
+covers after 26 h, and the last attempt's code as `homelab_time_machine_last_result_code` (0 is good).
+It reads the preferences with `defaults`, which needs no Full Disk Access. If macOS ever refuses,
+`homelab_time_machine_readable` is 0.
+
 ### Kubernetes on this Mac (`modules/k8s-monitoring`)
 
 Grafana's official `k8s-monitoring` chart (4.6.2) runs in `homelab` and remote-writes to the Pi's

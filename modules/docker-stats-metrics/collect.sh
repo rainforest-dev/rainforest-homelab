@@ -60,8 +60,56 @@ smart_collect() {
     m smartctl_device_bytes_read counter "${units_r:+$(( units_r * 512000 ))}"
   } > "${out}.tmp" && mv "${out}.tmp" "$out"
 }
+
+# ─── Last good Time Machine backup (every 5 min) ────────────────────────────
+# Same metric name as the Pi's site backups, so SiteBackupStale (rainforest-iot
+# modules/prometheus-stack) covers it. `defaults` can read the preferences without Full Disk
+# Access; opening the plist directly cannot. tmutil latestbackup is no use: it mounts the NAS.
+# homelab_time_machine_readable is 0 when macOS refuses, so a missing time is not taken for good.
+time_machine_collect() {
+  local out="${OUTFILE%/*}/time_machine.prom"
+  if [ -f "$out" ] && [ -z "$(find "$out" -mmin +5 2>/dev/null)" ]; then
+    return 0
+  fi
+
+  local prefs="${out}.plist" readable=0 last="" result="" dest n i=0 id count day
+  tm() { /usr/bin/plutil -extract "$1" raw -o - "$prefs" 2>/dev/null; }
+  if /usr/bin/defaults export /Library/Preferences/com.apple.TimeMachine - > "$prefs" 2>/dev/null; then
+    # An old local disk is still listed as a destination, so pick the current one by ID.
+    dest=$(tm LastDestinationID) || dest=""
+    n=$(tm Destinations) || n=0
+    while [ -n "$dest" ] && [ "$i" -lt "$n" ]; do
+      id=$(tm "Destinations.$i.DestinationID") || id=""
+      if [ "$id" = "$dest" ]; then
+        result=$(tm "Destinations.$i.RESULT") || result=""
+        count=$(tm "Destinations.$i.SnapshotDates") || count=0
+        if [ "$count" -gt 0 ]; then
+          day=$(tm "Destinations.$i.SnapshotDates.$((count - 1))") || day=""
+          last=$(/bin/date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$day" +%s 2>/dev/null) || last=""
+        fi
+        break
+      fi
+      i=$((i + 1))
+    done
+  fi
+  rm -f "$prefs"
+  [ -n "$last" ] && readable=1
+
+  # No destination name, URL or ID in the labels: they hold an address and an account.
+  {
+    printf '# TYPE homelab_time_machine_readable gauge\nhomelab_time_machine_readable %s\n' "$readable"
+    if [ -n "$last" ]; then
+      printf '# TYPE backup_last_success_timestamp_seconds gauge\nbackup_last_success_timestamp_seconds{backup="time-machine",site="taipei"} %s\n' "$last"
+    fi
+    if [ -n "$result" ]; then
+      printf '# TYPE homelab_time_machine_last_result_code gauge\nhomelab_time_machine_last_result_code %s\n' "$result"
+    fi
+  } > "${out}.tmp" && mv "${out}.tmp" "$out"
+}
+
 # Before the Docker block: under set -e a failing docker stats would exit the script first.
 smart_collect || true
+time_machine_collect || true
 
 
 {
