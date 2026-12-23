@@ -12,14 +12,6 @@
         "/workspace",
         "hashicorp/terraform-mcp-server"
       ]
-    },
-    "cloudflare-api": {
-      "type": "http",
-      "url": "https://mcp.cloudflare.com/mcp"
-    },
-    "docker-remote": {
-      "type": "http",
-      "url": "https://docker-mcp.rainforest.tools/mcp"
     }
   }
 }
