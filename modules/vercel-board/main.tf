@@ -1,11 +1,9 @@
 data "cloudflare_zones" "domain" {
-  filter {
-    name = var.domain_suffix
-  }
+  name = var.domain_suffix
 }
 
 locals {
-  zone_id    = data.cloudflare_zones.domain.zones[0].id
+  zone_id    = data.cloudflare_zones.domain.result[0].id
   fqdn       = "${var.hostname}.${var.domain_suffix}"
   name       = "${var.project_name}-vercel-board"
   image_name = "${var.project_name}/vercel-board:local"
@@ -126,34 +124,44 @@ resource "random_password" "tunnel_secret" {
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared" "board" {
+  account_id    = var.cloudflare_account_id
+  name          = local.name
+  tunnel_secret = base64encode(random_password.tunnel_secret.result)
+}
+
+data "cloudflare_zero_trust_tunnel_cloudflared_token" "board" {
   account_id = var.cloudflare_account_id
-  name       = local.name
-  secret     = base64encode(random_password.tunnel_secret.result)
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.board.id
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared_config" "board" {
   account_id = var.cloudflare_account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.board.id
 
-  config {
-    ingress_rule {
-      hostname = local.fqdn
-      service  = "http://${docker_container.vercel_board.name}:4748"
-    }
-
-    ingress_rule {
-      service = "http_status:404"
-    }
+  config = {
+    ingress = [
+      {
+        hostname = local.fqdn
+        service  = "http://${docker_container.vercel_board.name}:4748"
+      },
+      {
+        hostname = null
+        service  = "http_status:404"
+      },
+    ]
   }
 }
 
-resource "cloudflare_record" "board" {
+resource "cloudflare_dns_record" "board" {
   zone_id = local.zone_id
-  name    = var.hostname
-  content = cloudflare_zero_trust_tunnel_cloudflared.board.cname
+  name    = local.fqdn
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.board.id}.cfargotunnel.com"
   type    = "CNAME"
   proxied = true
+  ttl     = 1
   comment = "Managed by Terraform - vercel-board tunnel"
+
+  depends_on = [cloudflare_zero_trust_access_application.board]
 }
 
 resource "cloudflare_zero_trust_access_application" "board" {
@@ -163,18 +171,13 @@ resource "cloudflare_zero_trust_access_application" "board" {
   type                      = "self_hosted"
   session_duration          = "24h"
   auto_redirect_to_identity = false
-}
 
-resource "cloudflare_zero_trust_access_policy" "owner" {
-  application_id = cloudflare_zero_trust_access_application.board.id
-  zone_id        = local.zone_id
-  name           = "Allow the board owner"
-  precedence     = 1
-  decision       = "allow"
-
-  include {
-    email = var.allowed_emails
-  }
+  policies = [{
+    name       = "Allow the board owner"
+    decision   = "allow"
+    precedence = 1
+    include    = [for e in var.allowed_emails : { email = { email = e } }]
+  }]
 }
 
 resource "docker_image" "cloudflared" {
@@ -188,7 +191,7 @@ resource "docker_container" "cloudflared" {
   restart = "always"
   command = ["tunnel", "--no-autoupdate", "run"]
 
-  env = ["TUNNEL_TOKEN=${cloudflare_zero_trust_tunnel_cloudflared.board.tunnel_token}"]
+  env = ["TUNNEL_TOKEN=${data.cloudflare_zero_trust_tunnel_cloudflared_token.board.token}"]
 
   networks_advanced {
     name = docker_network.board.name
@@ -203,5 +206,8 @@ resource "docker_container" "cloudflared" {
     value = "vercel-board"
   }
 
-  depends_on = [cloudflare_zero_trust_tunnel_cloudflared_config.board]
+  depends_on = [
+    cloudflare_zero_trust_tunnel_cloudflared_config.board,
+    cloudflare_zero_trust_access_application.board,
+  ]
 }
