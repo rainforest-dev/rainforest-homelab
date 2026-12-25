@@ -17,7 +17,7 @@ variable "api_port" {
 variable "memory_limit" {
   description = "Memory limit for the board container (e.g. 256Mi, 1Gi)"
   type        = string
-  default     = "256Mi"
+  default     = "512Mi"
 }
 
 variable "board_user" {
@@ -53,13 +53,29 @@ variable "cloudflare_account_id" {
   sensitive   = true
 }
 
+variable "cloudflare_team_name" {
+  description = "Zero Trust team name (<team>.cloudflareaccess.com) whose Access tokens cloudflared accepts"
+  type        = string
+
+  validation {
+    condition     = var.cloudflare_team_name != ""
+    error_message = "cloudflare_team_name must be set; cloudflared checks the Access token against it."
+  }
+}
+
+variable "session_duration" {
+  description = "How long an Access login to the inspector lasts"
+  type        = string
+  default     = "8h"
+}
+
 variable "allowed_emails" {
-  description = "Emails Access lets through; whoever passes acts as the board owner"
+  description = "The one email Access lets through; whoever passes acts as the board owner"
   type        = list(string)
 
   validation {
-    condition     = length(var.allowed_emails) > 0
-    error_message = "allowed_emails needs at least one address; the inspector acts as the owner for everyone Access lets in."
+    condition     = length(var.allowed_emails) == 1
+    error_message = "allowed_emails takes exactly one address, the owner's personal one; the inspector acts as the owner for everyone Access lets in."
   }
 }
 

@@ -542,7 +542,7 @@ variable "vercel_board_user" {
 }
 
 variable "vercel_board_allowed_emails" {
-  description = "Emails Cloudflare Access lets into board.<domain>; each one acts as the board owner"
+  description = "The one personal email Cloudflare Access lets into board.<domain>; whoever passes acts as the board owner"
   type        = list(string)
   default     = []
 }

@@ -491,6 +491,7 @@ module "vercel_board" {
   token_dir             = pathexpand("~/.config/board/local")
   domain_suffix         = var.domain_suffix
   cloudflare_account_id = var.cloudflare_account_id
+  cloudflare_team_name  = var.cloudflare_team_name
   allowed_emails        = var.vercel_board_allowed_emails
   cloudflared_version   = var.cloudflared_version
 }
@@ -674,7 +675,10 @@ module "docker_volume_backup" {
   s3_access_key           = module.garage.access_key
   s3_secret_key           = module.garage.secret_key
   postgres_dump_host_path = "${var.external_storage_path}/postgres-backups"
-  extra_volumes           = var.enable_agentmem ? { hindsight = module.hindsight[0].db_volume_name } : {}
+  extra_volumes = merge(
+    var.enable_agentmem ? { hindsight = module.hindsight[0].db_volume_name } : {},
+    var.enable_vercel_board ? { vercel-board = module.vercel_board[0].data_volume } : {},
+  )
 }
 
 # Mirrors the Garage buckets onto the T7 as plain files so Synology Drive Client carries the

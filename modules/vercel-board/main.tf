@@ -110,6 +110,12 @@ resource "docker_container" "vercel_board" {
     label = "environment"
     value = var.environment
   }
+  # The nightly docker-volume-backup stops this container while it copies the volume, so the
+  # SQLite copy is consistent. The restart also signs a new owner token, which lasts 30 days.
+  labels {
+    label = "docker-volume-backup.stop-during-backup"
+    value = "docker-volume-backup.stop-during-backup"
+  }
 
   lifecycle {
     replace_triggered_by = [null_resource.build]
@@ -143,10 +149,20 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "board" {
       {
         hostname = local.fqdn
         service  = "http://${docker_container.vercel_board.name}:4748"
+        # cloudflared checks the Access token itself, so the inspector stays closed if the
+        # Access app is ever removed or misconfigured.
+        origin_request = {
+          access = {
+            required  = true
+            team_name = var.cloudflare_team_name
+            aud_tag   = [cloudflare_zero_trust_access_application.board.aud]
+          }
+        }
       },
       {
-        hostname = null
-        service  = "http_status:404"
+        hostname       = null
+        service        = "http_status:404"
+        origin_request = null
       },
     ]
   }
@@ -169,7 +185,7 @@ resource "cloudflare_zero_trust_access_application" "board" {
   name                      = "Vercel Board - ${var.project_name}"
   domain                    = local.fqdn
   type                      = "self_hosted"
-  session_duration          = "24h"
+  session_duration          = var.session_duration
   auto_redirect_to_identity = false
 
   policies = [{
