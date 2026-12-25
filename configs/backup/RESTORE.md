@@ -5,11 +5,13 @@ The homelab backs up to **Garage on the Mac Mini** (`modules/garage`, S3 on
 on the T7 at `homelab-data/garage/`. The buckets and the one shared key are created by
 `module.garage`'s `bootstrap` resource.
 
+Schedules are cron in UTC; the table gives Taiwan time (UTC+8).
+
 | Bucket | Contents |
 |---|---|
-| `velero` | Entire Pi k3s cluster (Velero, daily 02:00) |
-| `pi5-docker-backup` | Pi Docker volumes (HA, Pi-hole, Music Assistant, homebridge…), nightly 03:00, prefix `pi5/` |
-| `mac-docker-backup` | Mac Docker volumes (calibre, notebook) + Postgres dump, nightly 03:30, prefix `mac/` |
+| `velero` | Entire Pi k3s cluster (Velero, daily 10:00) |
+| `pi5-docker-backup` | Pi Docker volumes (HA, Pi-hole, Music Assistant, homebridge…), daily 11:00, prefix `pi5/` |
+| `mac-docker-backup` | Mac Docker volumes (calibre, notebook) + Postgres dump (03:15), nightly 03:30, prefix `mac/` |
 | `default` | Unused so far |
 
 > **2026-07 outage:** MinIO was reinstalled and lost its buckets, and every Velero and
@@ -19,7 +21,7 @@ on the T7 at `homelab-data/garage/`. The buckets and the one shared key are crea
 
 ## Offsite: how the backups leave this machine
 
-The `backup-t7-sync` CronJob (03:45 daily, `modules/backup-t7-sync`) mirrors every bucket
+The `backup-t7-sync` CronJob (11:45 daily, after both the Mac and the Pi, `modules/backup-t7-sync`) mirrors every bucket
 through the S3 API onto the T7 as plain files at `homelab-data/minio-backup/` (the folder keeps
 its old name), and **Synology Drive Client backs the whole `homelab-data` folder up to the NAS**.
 That is the offsite copy.
@@ -59,7 +61,7 @@ A lost `terraform.tfstate` means importing every resource again, and a lost
 
 ## Monitoring — how you find out when a backup stops
 
-`backup-monitor` (09:00 daily, `modules/backup-monitor`) checks the age of the newest
+`backup-monitor` (17:00 daily, `modules/backup-monitor`) checks the age of the newest
 file in each bucket directory of the T7 offsite copy. If nothing has arrived in 26 hours
 it POSTs to the n8n `ha-events` webhook, which appends a `backup_stale` bullet to the
 Obsidian daily note, and the job exits non-zero so it also shows up in `kubectl get jobs`.
