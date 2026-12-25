@@ -76,3 +76,6 @@ calibre_library_path = "/Volumes/YourDisk/Calibre"
 # whoever Access lets in acts as the board's owner. Needs cloudflare_team_name.
 # enable_vercel_board         = true
 # vercel_board_allowed_emails = ["you@example.com"]
+# Moves the board API from 127.0.0.1:4100 to its own Tailscale machine. Read "Tailscale" in
+# modules/vercel-board/README.md first: agents on this machine need the new URL and a grant.
+# vercel_board_tailscale_host = "board.<tailnet>.ts.net"

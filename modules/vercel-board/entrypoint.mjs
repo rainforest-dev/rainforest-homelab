@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
+import { lookup } from 'node:dns/promises'
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import net from 'node:net'
 import { homedir, userInfo } from 'node:os'
@@ -8,6 +9,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const BOARD_PORT = Number(process.env.BOARD_PORT ?? 4100)
 const INSPECT_PORT = Number(process.env.INSPECT_PORT ?? 4747)
 const ALLOW_HOSTS = (process.env.BOARD_ALLOW_HOSTS ?? '').split(',').filter(Boolean)
+const TAILSCALE_HOST = process.env.BOARD_TAILSCALE_HOST ?? ''
+const TAILSCALE_PEER = process.env.BOARD_TAILSCALE_PEER ?? ''
+const INSPECT_PEER = process.env.BOARD_INSPECT_PEER ?? ''
 const API_PROXY_PORT = 4101
 const INSPECT_PROXY_PORT = 4748
 
@@ -33,17 +37,29 @@ const run = (args, env = process.env) => {
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => children.forEach((child) => child.kill(signal)))
 
 // `vb serve` and `vb inspect` listen on 127.0.0.1 only, so each published or networked port is forwarded to them.
-const forward = (from, to) =>
+// With `peer`, only that container may connect: the lookup runs per connection, so its address may
+// change, and a name that doesn't resolve lets no one in.
+const forward = (from, to, peer) =>
   net
-    .createServer((client) => {
+    .createServer(async (client) => {
+      client.on('error', () => client.destroy())
+      if (peer) {
+        const allowed = await lookup(peer, { all: true, family: 4 }).catch(() => [])
+        if (client.destroyed || !allowed.some(({ address }) => address === client.remoteAddress)) return client.destroy()
+      }
       const upstream = net.connect(to, '127.0.0.1')
       client.pipe(upstream).pipe(client)
-      client.on('error', () => upstream.destroy())
+      client.on('close', () => upstream.destroy())
       upstream.on('error', () => client.destroy())
     })
     .listen(from, '0.0.0.0')
 
-run(['serve', '--no-open', '--no-inspect', '--port', String(BOARD_PORT), '--dir', '/data'])
+if (TAILSCALE_HOST && !TAILSCALE_PEER) throw new Error('BOARD_TAILSCALE_HOST needs BOARD_TAILSCALE_PEER')
+
+run([
+  'serve', '--no-open', '--no-inspect', '--port', String(BOARD_PORT), '--dir', '/data',
+  ...(TAILSCALE_HOST ? ['--tailscale', TAILSCALE_HOST] : []),
+])
 
 const ready = async () => {
   for (let attempt = 0; attempt < 60; attempt++) {
@@ -79,5 +95,6 @@ run(
   { ...process.env, BOARD_URL },
 )
 
-forward(API_PROXY_PORT, BOARD_PORT)
-forward(INSPECT_PROXY_PORT, INSPECT_PORT)
+// With --tailscale the API believes any `Tailscale-User-Login` header, so only `tailscale serve` may reach it.
+forward(API_PROXY_PORT, BOARD_PORT, TAILSCALE_HOST ? TAILSCALE_PEER : undefined)
+forward(INSPECT_PROXY_PORT, INSPECT_PORT, INSPECT_PEER)

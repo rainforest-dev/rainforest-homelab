@@ -9,7 +9,7 @@ variable "environment" {
 }
 
 variable "api_port" {
-  description = "Port of the board API, inside the container and on the host's loopback; its local URL is http://127.0.0.1:<port>/api/board"
+  description = "Port of the board API inside the container and, while tailscale_host is empty, on the host's loopback"
   type        = number
   default     = 4100
 }
@@ -32,7 +32,7 @@ variable "board_user" {
 }
 
 variable "token_dir" {
-  description = "Absolute host directory the board signs its owner token into, so vb on the host finds it (~/.config/board/local)"
+  description = "Absolute host directory the board signs its owner token into, so vb on the host finds it (~/.config/board/local); unused with tailscale_host"
   type        = string
 }
 
@@ -82,4 +82,21 @@ variable "allowed_emails" {
 variable "cloudflared_version" {
   description = "cloudflared image tag"
   type        = string
+}
+
+variable "tailscale_host" {
+  description = "Full tailnet name of the board's own machine (<name>.<tailnet>.ts.net). Set, the API is served there and no longer on the host's loopback; empty turns it off"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.tailscale_host == "" || can(regex("^[a-z0-9][a-z0-9-]*\\.[a-z0-9-]+\\.ts\\.net$", var.tailscale_host))
+    error_message = "tailscale_host must be a full lowercase name such as board.<tailnet>.ts.net, without https://."
+  }
+}
+
+variable "tailscale_version" {
+  description = "tailscale/tailscale image tag"
+  type        = string
+  default     = "v1.106.6"
 }
