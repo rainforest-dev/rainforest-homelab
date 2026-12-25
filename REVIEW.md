@@ -34,6 +34,10 @@ loss on apply, a change that silently does nothing, or a runbook made wrong.
 and when an agent may merge it. It is shared by every repo and rendered by
 `scripts/sync-review-agents.py` in the vault; edit the source, never the copy.
 
+The branch rule on `main` requires `Claude Review`. Renaming a required check, or changing when it
+runs, changes what a merge requires. GitHub does not require the other checks, but the merge policy
+still wants them green.
+
 Here, "delete or lose data" includes replacing a PVC, a Docker volume, the PostgreSQL release or
 a `random_password` that feeds live secrets, and "a new way in" includes a tunnel route.
 
