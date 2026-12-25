@@ -4,7 +4,7 @@ variable "namespace" {
 }
 
 variable "schedule" {
-  description = "Cron for the sync. 03:45 = after the Pi (03:00) and Mac (03:30) backups have uploaded."
+  description = "Cron for the sync, in UTC. 03:45 UTC = 11:45 in Taiwan, after the Mac (19:30 UTC) and Pi (03:00 UTC) backups have uploaded."
   type        = string
   default     = "45 3 * * *"
 }

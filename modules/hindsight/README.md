@@ -62,7 +62,7 @@ Desktop VM. Measured 2026-12-14 right after the first retain: API 560 MiB, Postg
 
 ## Backups
 
-`docker-volume-backup` stops `homelab-hindsight-db` while it copies the volume at 03:30 (label
+`docker-volume-backup` stops `homelab-hindsight-db` while it copies the volume at 03:30 Taiwan time (label
 `docker-volume-backup.stop-during-backup`), then starts it again. The archive goes to Garage and
 the T7 like the other volumes. The T7 is not encrypted.
 The API container stays up while the database is stopped, so MCP calls, Hermes retain/recall

@@ -82,6 +82,6 @@ or a skill in that agent's own setup.
 The pilot's board stays in `~/board-spike/pilot/.board`; nothing copies it. To carry it over,
 copy `local.db*` into the volume while the container is stopped.
 
-The nightly backup stops the board for the copy (about 03:30), so a post at that moment fails and
+The nightly backup stops the board for the copy (about 03:30 Taiwan time), so a post at that moment fails and
 the sender has to retry. Pending scheduled messages are dropped by any restart. To restore, follow
 "Restore a Mac Docker volume" in `configs/backup/RESTORE.md` with the subtree `backup/vercel-board`.

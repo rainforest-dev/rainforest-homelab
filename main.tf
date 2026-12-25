@@ -682,7 +682,7 @@ module "docker_volume_backup" {
 }
 
 # Mirrors the Garage buckets onto the T7 as plain files so Synology Drive Client carries the
-# backups offsite. Runs last (03:45), after the Pi and Mac backups have finished uploading.
+# backups offsite. Runs last (03:45 UTC), after the Pi and Mac backups have finished uploading.
 # The folder keeps its old name, minio-backup, so the NAS copy and backup-monitor carry on.
 moved {
   from = module.minio_t7_sync

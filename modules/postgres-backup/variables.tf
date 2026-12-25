@@ -3,9 +3,9 @@ variable "namespace" {
   default = "homelab"
 }
 variable "schedule" {
-  description = "Cron for the dump. 03:15 = before the docker-volume-backup at 03:30."
+  description = "Cron for the dump, in UTC like every CronJob here. 19:15 UTC = 03:15 in Taiwan, before the docker-volume-backup at 19:30 UTC picks it up."
   type        = string
-  default     = "15 3 * * *"
+  default     = "15 19 * * *"
 }
 variable "postgres_image" {
   description = "Image with pg_dumpall (client >= server major). Runs as root to write the hostPath dir."

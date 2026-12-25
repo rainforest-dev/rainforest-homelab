@@ -5,9 +5,9 @@ variable "image_version" {
 }
 
 variable "backup_schedule" {
-  description = "Cron for the backup run. 03:30 = after the Pi (03:00) and the pg_dump CronJob (03:15)."
+  description = "Cron for the backup run, in UTC: the image has no time zone data. 19:30 UTC = 03:30 in Taiwan, after the pg_dump CronJob (19:15 UTC)."
   type        = string
-  default     = "30 3 * * *"
+  default     = "30 19 * * *"
 }
 
 variable "retention_days" {
