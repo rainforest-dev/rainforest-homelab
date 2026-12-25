@@ -71,3 +71,8 @@ calibre_library_path = "/Volumes/YourDisk/Calibre"
 # Shared agent memory (Hindsight, modules/hindsight). Needs the LLM token below.
 # enable_agentmem       = true
 # hindsight_llm_api_key = "sk-ant-oat01-..."  # from `claude setup-token`; never commit it
+
+# Vercel Board (modules/vercel-board) at board.<domain_suffix>. Exactly one address, your own:
+# whoever Access lets in acts as the board's owner. Needs cloudflare_team_name.
+# enable_vercel_board         = true
+# vercel_board_allowed_emails = ["you@example.com"]

@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import net from 'node:net'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -60,6 +60,19 @@ const ready = async () => {
   throw new Error(`no owner token for ${BOARD_URL}`)
 }
 await ready()
+
+// A new board lets every person, project and app in (grants with no `by`). Leave only the owner,
+// before any port is forwarded. A grant someone made later has a `by` and is not touched.
+const vb = (...args) =>
+  JSON.parse(execFileSync(process.execPath, [CLI, ...args, '--json'], { env: { ...process.env, BOARD_URL }, encoding: 'utf8' }))
+const { grants } = vb('grants')
+const defaults = grants.filter((grant) => grant.by === null)
+if (defaults.length > 0) {
+  const owner = userInfo().username
+  const kept = grants.some((grant) => grant.by !== null && grant.principals.some((who) => who.userId === owner) && grant.can['*'])
+  if (!kept) vb('grants', 'create', '--user', owner, '--can', '*=all')
+  for (const { id } of defaults) vb('grants', 'revoke', id)
+}
 
 run(
   ['inspect', '--no-open', '--port', String(INSPECT_PORT), ...ALLOW_HOSTS.flatMap((host) => ['--allow-host', host])],

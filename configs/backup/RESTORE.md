@@ -107,8 +107,9 @@ docker run --rm -v restore-test:/out -v "$PWD":/in alpine \
 
 # Verify the app's database files are present. To restore for real, extract into the live
 # volume (stop the app container first). The subtrees are backup/personal-calibre,
-# backup/personal-notebook and backup/postgres. backup/rss-manager is in the archive and
-# empty: the reading-room container no longer mounts that volume and keeps no state.
+# backup/personal-notebook, backup/vercel-board (when the Board is on) and backup/postgres.
+# backup/rss-manager is in the archive and empty: the reading-room container no longer mounts
+# that volume and keeps no state.
 ```
 
 ## Restore the Postgres database (proven 2026-12-05)
