@@ -9,7 +9,7 @@ variable "environment" {
 }
 
 variable "api_port" {
-  description = "Port of the board API inside the container and, while tailscale_host is empty, on the host's loopback"
+  description = "Port of the board API, inside the container and on the host's loopback; its local URL is http://127.0.0.1:<port>/api/board"
   type        = number
   default     = 4100
 }
@@ -32,7 +32,7 @@ variable "board_user" {
 }
 
 variable "token_dir" {
-  description = "Absolute host directory the board signs its owner token into, so vb on the host finds it (~/.config/board/local); unused with tailscale_host"
+  description = "Absolute host directory the board signs its owner token into, so vb on the host finds it (~/.config/board/local)"
   type        = string
 }
 
@@ -85,7 +85,7 @@ variable "cloudflared_version" {
 }
 
 variable "tailscale_host" {
-  description = "Full tailnet name of the board's own machine (<name>.<tailnet>.ts.net). Set, the API is served there and no longer on the host's loopback; empty turns it off"
+  description = "Full tailnet name of the board's own machine (<name>.<tailnet>.ts.net). Set, the API is served there as well as on the host's loopback; empty turns it off"
   type        = string
   default     = ""
 

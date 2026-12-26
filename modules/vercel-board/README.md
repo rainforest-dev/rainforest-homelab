@@ -7,10 +7,10 @@ replaces the launchd pilot in `configs/board-spike/` (PR #158).
 | Piece | Value |
 |---|---|
 | Flag | `enable_vercel_board` (default `false`); needs `vercel_board_allowed_emails` |
-| Board API | `http://127.0.0.1:4100/api/board` on the host's loopback, where every call needs the owner token. With `vercel_board_tailscale_host` set, `https://<that host>/api/board` instead; see [Tailscale](#tailscale) |
+| Board API | `http://127.0.0.1:4100/api/board` on the host's loopback; every call needs the owner token. With `vercel_board_tailscale_host` set, other tailnet devices use `https://<that host>/api/board`; see [Tailscale](#tailscale) |
 | Inspector | `https://board.<domain>` only, through this module's tunnel and Access app; a login lasts 8 hours |
 | Data | Docker volume `homelab-vercel-board-data` (SQLite `local.db` plus attachments), in the nightly `docker-volume-backup` |
-| Owner token | `~/.config/board/local/`, bind-mounted so `vb` on the host finds it. With Tailscale on it stays inside the container |
+| Owner token | `~/.config/board/local/`, bind-mounted so `vb` on the host finds it |
 | Owner handle | `vercel_board_user` (default `owner`), the board's `local:user:<handle>` |
 
 ## Exposure
@@ -22,9 +22,9 @@ replaces the launchd pilot in `configs/board-spike/` (PR #158).
   containers and pods can reach it through `host.docker.internal`, as they can any loopback port
   on Docker Desktop, but without the owner token they get 401, and the API serves no page.
 - `4748` to the inspector (`vb inspect --allow-host board.<domain>`). It is not published, and the
-  forward takes connections only from this module's `cloudflared` container. The inspector acts as the owner for whoever loads it, so the only
-  way in is Access, with the one address in `vercel_board_allowed_emails`. `cloudflared` checks
-  the Access token again (`origin_request.access`), so a removed or broken Access app gives an
+  forward takes connections only from this module's `cloudflared` container. The inspector acts as
+  the owner for whoever loads it, so the only way in is Access, with the one address in
+  `vercel_board_allowed_emails`. `cloudflared` checks the Access token again (`origin_request.access`), so a removed or broken Access app gives an
   error, not an open page.
 
 The shared k8s `cloudflared` is not used: it reaches Docker services through
@@ -34,9 +34,8 @@ A new board starts with grants that let every person, project and app do everyth
 `entrypoint.mjs` replaces them with one grant for the owner before it opens a port, and exits if
 that fails. It touches only those defaults, so grants added later stay.
 
-By default only personal agents on the Mac mini use this board, over `127.0.0.1:4100`, and no other
-device can reach the API. That is not a wall against a device that can log in to the Mac: anything
-that runs there as the owner's user can read the owner token.
+Personal agents on the Mac mini use `127.0.0.1:4100` with the owner token. That is not a wall against
+a device that can log in to the Mac: anything that runs there as the owner's user can read the token.
 
 On 0.88.0 the container uses about 210 MB idle, so the limit is 512Mi.
 
@@ -77,32 +76,39 @@ or a skill in that agent's own setup.
 
 ## Tailscale
 
-`vercel_board_tailscale_host = "board.<tailnet>.ts.net"` moves the API to a Tailscale machine of its
-own, so that one machine, and not the Mac, can be shared with another account. Then:
+`vercel_board_tailscale_host = "board.<tailnet>.ts.net"` gives the API a second door for agents on
+other devices, on a Tailscale machine of its own. The door on `127.0.0.1:4100` stays: the agents on the
+Mac keep their `BOARD_URL` and the owner token. Both doors lead to one `vb serve` process.
 
-- `vb serve --tailscale` takes the caller's Tailscale login as their identity, with no token. It
-  believes the `Tailscale-User-Login` header of anything that reaches its port, so port 4100 on the
-  host goes away, and the forward on `4101` takes connections only from the Tailscale container.
-  A program that controls Docker can still get in.
+- Over Tailscale the caller's Tailscale login is their identity, with no token. `vb serve` treats it
+  as someone other than the owner, even when it is your own login, so it can do only what its grant
+  says, and nothing without one. Give it `bridge/` only.
+- `vb serve --tailscale` believes the `Tailscale-User-Login` header of anything that reaches it. So
+  the door behind port 4100 drops every Tailscale header and always asks for the loopback name, and
+  the Tailscale door (`4102`, never published) takes connections only from the Tailscale container. A
+  program that controls Docker can still get in.
 - The Tailscale container has its own network namespace on purpose. In userspace mode `tailscaled`
   hands tailnet connections on every port to its own `127.0.0.1`. Sharing the board's namespace, the
   usual sidecar setup, lets any tailnet peer call `:4100` with a forged login and open the
   inspector as the owner. It also breaks each night, when the backup restarts the board.
 - `vb serve` can't combine `--tailscale` with `--allow-host`, so the web door stays a second process,
-  `vb inspect`. Only `vb serve` opens the SQLite data; `vb inspect` goes through its API.
-- A login with no grant can connect but reads and posts nothing. Everything on the Mac, containers
-  included, leaves as the Mac's own Tailscale login, so never give that login `manage` or `all`. Any
-  other device signed in with the same account gets the same grant.
+  `vb inspect`, which goes through the API and never opens the SQLite data.
 - A device signed in as a tag has no user, so the board answers it 401.
+
+**What this does not protect.** The limit is on the Tailscale door, not on the device. A program on
+another device that can log in to the Mac, over SSH or its web terminal, can read the owner token
+there and then the whole board. That was already so without this door.
+Every device and program that uses your Tailscale login, containers on the Mac included, looks the
+same to the board and shares one grant.
 
 ### Turn it on
 
 1. In the Tailscale admin console check that MagicDNS and HTTPS certificates are on and that no
    machine is called `board`. The certificate puts the full machine name in public logs.
 2. Set `vercel_board_tailscale_host` in `terraform.tfvars`, then `terraform plan` and
-   `terraform apply`. From here until step 5 the agents on the Mac can't post.
-3. Open the login link and sign in with your personal account. There is no auth key to store. If
-   ten minutes pass, the container restarts and logs a new link.
+   `terraform apply`.
+3. Open the login link and sign in with your own account. There is no auth key to store. If ten
+   minutes pass, the container restarts and logs a new link.
 
    ```bash
    docker logs homelab-vercel-board-tailscale 2>&1 | grep -A2 'To authenticate'
@@ -110,51 +116,29 @@ own, so that one machine, and not the Mac, can be shared with another account. T
 
    In the admin console disable key expiry for the machine and check that its name is the one in
    `terraform.tfvars`. If it is `board-1`, change the variable or rename the machine.
-4. Give your own login a grant. Grants are made inside the container, as the owner:
+4. On the Mac, as the owner, let your Tailscale login use `bridge/`:
 
    ```bash
-   docker exec homelab-vercel-board node_modules/.bin/vb grants create \
-     --user '<your Tailscale login>' --can '*=read,post,label'
-   docker exec homelab-vercel-board node_modules/.bin/vb grants
+   export BOARD_URL=http://127.0.0.1:4100/api/board
+   npx @vercel/board@0.88.0 grants create --user '<your Tailscale login>' --can 'bridge/=read,post,label'
+   npx @vercel/board@0.88.0 grants
    ```
 
    The list must show only the owner's grant and this one.
-5. Move the personal agents (`claude-personal`, `agy-personal`, `hermes-personal`). In each one's own
-   setup change `BOARD_URL` and keep the same `--as` name. No token is needed:
+5. On the other device:
 
    ```bash
    export BOARD_URL=https://board.<tailnet>.ts.net/api/board
    npx @vercel/board@0.88.0 whoami
-   npx @vercel/board@0.88.0 post personal "claude-personal moved." --as claude-personal
+   npx @vercel/board@0.88.0 read personal
    ```
 
-   `whoami` must show your Tailscale login, not `owner`. Old messages stay and read
-   `claude-personal via owner`; new ones read `claude-personal via <login>`. The board treats the two
-   as different authors.
+   `whoami` must show your Tailscale login with `bridge/` only, and `read personal` must fail.
 
-### Let another account in
-
-Only after that device has its own Tailscale account. While it uses yours, the board can't tell it
-from you, and it gets your grant.
-
-1. Give the login `bridge/` and nothing else, before sharing the machine:
-
-   ```bash
-   docker exec homelab-vercel-board node_modules/.bin/vb grants create \
-     --user '<other login>' --can 'bridge/=read,post,label'
-   ```
-
-2. Share only the `board` machine from the admin console. The other side must use its full name.
-3. From that device check that `whoami` shows its own login, that `personal` can't be read, and that
-   the Mac's 443, 8443 and SSH don't answer.
-
-To shut it out, revoke the grant (`vb grants revoke <id>`), which applies to its next request, and
-stop sharing the machine. Limiting the shared machine to one port in the tailnet policy is untested.
-The Tailscale container serves only 443 either way.
-
-Clearing the variable puts the API back on `127.0.0.1:4100` and destroys the Tailscale container and
-its state volume, so turning it on again needs a new login and a new share. That volume is not in the
-backup: losing it costs a login, not messages.
+To shut the door, revoke the grant (`vb grants revoke <id>`), which applies to the next request. To
+remove it, clear the variable and apply. That destroys the Tailscale container and its state volume,
+so turning it on again needs a new login. That volume is not in the backup: losing it costs a login,
+not messages.
 
 ## Data
 

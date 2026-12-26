@@ -9,7 +9,7 @@ locals {
   image_name = "${var.project_name}/vercel-board:local"
   module_dir = abspath(path.module)
 
-  # Whether the API is served on the tailnet (true) or on the host's loopback (false), never both.
+  # Whether the API is also served on the tailnet, next to the host's loopback.
   tailnet          = var.tailscale_host != ""
   tailscale_name   = "${local.name}-tailscale"
   cloudflared_name = "${local.name}-cloudflared"
@@ -108,15 +108,12 @@ resource "docker_container" "vercel_board" {
     }
   }
 
-  # With --tailscale the API believes the login header of whoever reaches it, so a port on the host
-  # would let any local program act as any Tailscale user.
-  dynamic "ports" {
-    for_each = local.tailnet ? [] : [var.api_port]
-    content {
-      internal = 4101
-      external = ports.value
-      ip       = "127.0.0.1"
-    }
+  # 4102, the Tailscale container's way in, must never be published: there the API believes the
+  # caller's login header. entrypoint.mjs drops those headers on 4101.
+  ports {
+    internal = 4101
+    external = var.api_port
+    ip       = "127.0.0.1"
   }
 
   env = concat([
@@ -134,13 +131,9 @@ resource "docker_container" "vercel_board" {
     volume_name    = docker_volume.data.name
   }
 
-  # The owner token is only useful on the host while the host has a port to use it on.
-  dynamic "volumes" {
-    for_each = local.tailnet ? [] : [var.token_dir]
-    content {
-      container_path = "/home/board/.config/board/local"
-      host_path      = volumes.value
-    }
+  volumes {
+    container_path = "/home/board/.config/board/local"
+    host_path      = var.token_dir
   }
 
   labels {
@@ -280,7 +273,7 @@ resource "docker_image" "tailscale" {
   keep_locally = true
 }
 
-# The node's identity. Losing it means a new login and sharing the machine again, not lost messages.
+# The node's identity. Losing it means a new login, not lost messages.
 resource "docker_volume" "tailscale_state" {
   count = local.tailnet ? 1 : 0
 
@@ -338,7 +331,7 @@ resource "docker_container" "tailscale" {
       TCP = { "443" = { HTTPS = true } }
       Web = {
         "$${TS_CERT_DOMAIN}:443" = {
-          Handlers = { "/" = { Proxy = "http://${docker_container.vercel_board.name}:4101" } }
+          Handlers = { "/" = { Proxy = "http://${docker_container.vercel_board.name}:4102" } }
         }
       }
     })

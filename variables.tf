@@ -548,7 +548,7 @@ variable "vercel_board_allowed_emails" {
 }
 
 variable "vercel_board_tailscale_host" {
-  description = "Full tailnet name for the board's own Tailscale machine (<name>.<tailnet>.ts.net). Set, the board API moves there from 127.0.0.1:4100; empty keeps it on loopback"
+  description = "Full tailnet name for the board's own Tailscale machine (<name>.<tailnet>.ts.net). Set, other tailnet devices can reach the board API there; empty keeps it on 127.0.0.1:4100 only"
   type        = string
   default     = ""
 }

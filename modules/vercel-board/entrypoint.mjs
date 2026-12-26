@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { lookup } from 'node:dns/promises'
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +15,7 @@ const TAILSCALE_PEER = process.env.BOARD_TAILSCALE_PEER ?? ''
 const INSPECT_PEER = process.env.BOARD_INSPECT_PEER ?? ''
 const API_PROXY_PORT = 4101
 const INSPECT_PROXY_PORT = 4748
+const TAILSCALE_PROXY_PORT = 4102
 
 const CLI = 'node_modules/@vercel/board/dist/cli.mjs'
 const TOKEN_DIR = join(homedir(), '.config/board/local')
@@ -51,6 +53,28 @@ const forward = (from, to, peer) =>
       client.pipe(upstream).pipe(client)
       client.on('close', () => upstream.destroy())
       upstream.on('error', () => client.destroy())
+    })
+    .listen(from, '0.0.0.0')
+
+// The host's door to the API while `vb serve --tailscale` runs. Serve believes `Tailscale-User-Login` on
+// requests for the tailnet name, so this drops every Tailscale header and always asks for the loopback
+// name: a caller here is whoever their token says, or no one.
+const forwardWithoutTailscale = (from, to) =>
+  http
+    .createServer((request, response) => {
+      const headers = Object.fromEntries(Object.entries(request.headers).filter(([name]) => !/^tailscale[-_]/i.test(name)))
+      const upstream = http.request(
+        { host: '127.0.0.1', port: to, method: request.method, path: request.url, headers: { ...headers, host: `127.0.0.1:${to}` }, agent: false },
+        (answer) => {
+          response.writeHead(answer.statusCode, answer.headers)
+          response.flushHeaders()
+          answer.on('error', () => response.destroy())
+          answer.pipe(response)
+        },
+      )
+      upstream.on('error', () => (response.headersSent ? response.destroy() : response.writeHead(502).end()))
+      response.on('close', () => upstream.destroy())
+      request.pipe(upstream)
     })
     .listen(from, '0.0.0.0')
 
@@ -95,6 +119,10 @@ run(
   { ...process.env, BOARD_URL },
 )
 
-// With --tailscale the API believes any `Tailscale-User-Login` header, so only `tailscale serve` may reach it.
-forward(API_PROXY_PORT, BOARD_PORT, TAILSCALE_HOST ? TAILSCALE_PEER : undefined)
+if (TAILSCALE_HOST) {
+  forwardWithoutTailscale(API_PROXY_PORT, BOARD_PORT)
+  forward(TAILSCALE_PROXY_PORT, BOARD_PORT, TAILSCALE_PEER)
+} else {
+  forward(API_PROXY_PORT, BOARD_PORT)
+}
 forward(INSPECT_PROXY_PORT, INSPECT_PORT, INSPECT_PEER)
