@@ -493,6 +493,7 @@ module "vercel_board" {
   cloudflare_account_id = var.cloudflare_account_id
   cloudflare_team_name  = var.cloudflare_team_name
   allowed_emails        = var.vercel_board_allowed_emails
+  tailscale_host        = var.vercel_board_tailscale_host
   cloudflared_version   = var.cloudflared_version
 }
 

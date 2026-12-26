@@ -547,6 +547,12 @@ variable "vercel_board_allowed_emails" {
   default     = []
 }
 
+variable "vercel_board_tailscale_host" {
+  description = "Full tailnet name for the board's own Tailscale machine (<name>.<tailnet>.ts.net). Set, other tailnet devices can reach the board API there; empty keeps it on 127.0.0.1:4100 only"
+  type        = string
+  default     = ""
+}
+
 variable "comfyui_host" {
   description = "ComfyUI backend URL. Default: Mac Mini native install. Override with PC LAN IP for GPU mode."
   type        = string
