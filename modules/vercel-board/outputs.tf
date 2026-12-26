@@ -17,3 +17,8 @@ output "public_url" {
   description = "Inspector behind Cloudflare Access"
   value       = "https://${local.fqdn}"
 }
+
+output "tailnet_url" {
+  description = "BOARD_URL for vb on another tailnet device; null while tailscale_host is empty"
+  value       = local.tailnet ? "https://${var.tailscale_host}/api/board" : null
+}

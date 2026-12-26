@@ -8,6 +8,12 @@ locals {
   name       = "${var.project_name}-vercel-board"
   image_name = "${var.project_name}/vercel-board:local"
   module_dir = abspath(path.module)
+
+  # Whether the API is also served on the tailnet, next to the host's loopback.
+  tailnet          = var.tailscale_host != ""
+  tailscale_name   = "${local.name}-tailscale"
+  cloudflared_name = "${local.name}-cloudflared"
+
   build_trigger = join(":", [
     var.board_user,
     filemd5("${path.module}/Dockerfile"),
@@ -65,6 +71,24 @@ resource "docker_network" "board" {
   }
 }
 
+# Only the board and its Tailscale node are on this network, so neither can be reached from the other
+# door's containers.
+resource "docker_network" "tailnet" {
+  count = local.tailnet ? 1 : 0
+
+  name   = local.tailscale_name
+  driver = "bridge"
+
+  labels {
+    label = "project"
+    value = var.project_name
+  }
+  labels {
+    label = "service"
+    value = "vercel-board"
+  }
+}
+
 resource "docker_container" "vercel_board" {
   image   = docker_image.vercel_board.name
   name    = local.name
@@ -77,16 +101,30 @@ resource "docker_container" "vercel_board" {
     name = docker_network.board.name
   }
 
+  dynamic "networks_advanced" {
+    for_each = docker_network.tailnet[*].name
+    content {
+      name = networks_advanced.value
+    }
+  }
+
+  # 4102, the Tailscale container's way in, must never be published: there the API believes the
+  # caller's login header. entrypoint.mjs drops those headers on 4101.
   ports {
     internal = 4101
     external = var.api_port
     ip       = "127.0.0.1"
   }
 
-  env = [
+  env = concat([
     "BOARD_PORT=${var.api_port}",
+    "BOARD_URL=http://127.0.0.1:${var.api_port}/api/board",
     "BOARD_ALLOW_HOSTS=${local.fqdn}",
-  ]
+    "BOARD_INSPECT_PEER=${local.cloudflared_name}",
+    ], local.tailnet ? [
+    "BOARD_TAILSCALE_HOST=${var.tailscale_host}",
+    "BOARD_TAILSCALE_PEER=${local.tailscale_name}",
+  ] : [])
 
   volumes {
     container_path = "/data"
@@ -203,7 +241,7 @@ resource "docker_image" "cloudflared" {
 
 resource "docker_container" "cloudflared" {
   image   = docker_image.cloudflared.image_id
-  name    = "${local.name}-cloudflared"
+  name    = local.cloudflared_name
   restart = "always"
   command = ["tunnel", "--no-autoupdate", "run"]
 
@@ -226,4 +264,89 @@ resource "docker_container" "cloudflared" {
     cloudflare_zero_trust_tunnel_cloudflared_config.board,
     cloudflare_zero_trust_access_application.board,
   ]
+}
+
+resource "docker_image" "tailscale" {
+  count = local.tailnet ? 1 : 0
+
+  name         = "tailscale/tailscale:${var.tailscale_version}"
+  keep_locally = true
+}
+
+# The node's identity. Losing it means a new login, not lost messages.
+resource "docker_volume" "tailscale_state" {
+  count = local.tailnet ? 1 : 0
+
+  name = "${local.tailscale_name}-state"
+
+  labels {
+    label = "project"
+    value = var.project_name
+  }
+  labels {
+    label = "service"
+    value = "vercel-board"
+  }
+  labels {
+    label = "environment"
+    value = var.environment
+  }
+}
+
+# The board's own machine on the tailnet. It must not share the board's network namespace: in
+# userspace mode tailscaled hands every tailnet connection on any port to 127.0.0.1, which would
+# expose the API and the inspector without `tailscale serve` in front.
+resource "docker_container" "tailscale" {
+  count = local.tailnet ? 1 : 0
+
+  image   = docker_image.tailscale[0].image_id
+  name    = local.tailscale_name
+  restart = "always"
+
+  memory      = 256
+  memory_swap = -1
+
+  networks_advanced {
+    name = docker_network.tailnet[0].name
+  }
+
+  env = [
+    "TS_HOSTNAME=${split(".", var.tailscale_host)[0]}",
+    "TS_STATE_DIR=/var/lib/tailscale",
+    "TS_USERSPACE=true",
+    "TS_AUTH_ONCE=true",
+    # No auth key: the first start prints a login link in the log and waits this long for it.
+    "TS_BOOT_TIMEOUT=10m",
+    "TS_SERVE_CONFIG=/config/serve.json",
+  ]
+
+  volumes {
+    container_path = "/var/lib/tailscale"
+    volume_name    = docker_volume.tailscale_state[0].name
+  }
+
+  upload {
+    file = "/config/serve.json"
+    content = jsonencode({
+      TCP = { "443" = { HTTPS = true } }
+      Web = {
+        "$${TS_CERT_DOMAIN}:443" = {
+          Handlers = { "/" = { Proxy = "http://${docker_container.vercel_board.name}:4102" } }
+        }
+      }
+    })
+  }
+
+  labels {
+    label = "project"
+    value = var.project_name
+  }
+  labels {
+    label = "service"
+    value = "vercel-board"
+  }
+  labels {
+    label = "environment"
+    value = var.environment
+  }
 }

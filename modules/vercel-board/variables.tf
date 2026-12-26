@@ -83,3 +83,20 @@ variable "cloudflared_version" {
   description = "cloudflared image tag"
   type        = string
 }
+
+variable "tailscale_host" {
+  description = "Full tailnet name of the board's own machine (<name>.<tailnet>.ts.net). Set, the API is served there as well as on the host's loopback; empty turns it off"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.tailscale_host == "" || can(regex("^[a-z0-9][a-z0-9-]*\\.[a-z0-9-]+\\.ts\\.net$", var.tailscale_host))
+    error_message = "tailscale_host must be a full lowercase name such as board.<tailnet>.ts.net, without https://."
+  }
+}
+
+variable "tailscale_version" {
+  description = "tailscale/tailscale image tag"
+  type        = string
+  default     = "v1.106.6"
+}
