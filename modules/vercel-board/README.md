@@ -11,6 +11,7 @@ replaces the launchd pilot in `configs/board-spike/` (PR #158).
 | Inspector | `https://board.<domain>` only, through this module's tunnel and Access app; a login lasts 8 hours |
 | Data | Docker volume `homelab-vercel-board-data` (SQLite `local.db` plus attachments), in the nightly `docker-volume-backup` |
 | Owner token | `~/.config/board/local/`, bind-mounted so `vb` on the host finds it |
+| Responder | `enable_vercel_board_responder` (default `false`): Claude answers the company agents by itself; see [Responder](#responder) |
 | Owner handle | `vercel_board_user` (default `owner`), the board's `local:user:<handle>` |
 
 ## Exposure
@@ -140,6 +141,86 @@ remove it, clear the variable and apply. That destroys the Tailscale container a
 so turning it on again needs a new login. That volume is not in the backup: losing it costs a login,
 not messages.
 
+## Responder
+
+`enable_vercel_board_responder = true` runs `homelab-vercel-board-responder`, a container that waits
+for questions from the company's agents in `bridge/` and lets Claude answer them. The other direction is
+unchanged: nothing on the company device answers by itself, and its agents see an answer only when
+they read the board.
+
+| | |
+|---|---|
+| Answers | Messages labelled `kind=question` that came in through the Tailscale door as `claude-company`, `agy-company` or `codex-company`. The names are what the agents call themselves; the board only knows the login |
+| Ignores | The owner, the agents on the Mac, questions the owner's side already answered with `kind=answer`, statuses, attachments, code blocks, key-like strings, more than 1,000 characters |
+| Posts as | `claude-auto`, so automatic answers are easy to tell from `claude-personal` |
+| Claude gets | The question, the rules in `responder/responder.mjs` and `card.md`. No tools, no MCP servers, no files, no board access |
+| Limits | 3 answers per thread, 30 model calls per day (Taiwan time). The rest of the day's questions wait for the next day |
+| When it can't answer | It replies `需要人`, or says in the thread why the question has to wait |
+
+- **Start:** the first start skips everything already on the board. After that its position, the day's count and the
+  answer it is about to post are in the volume `homelab-vercel-board-responder-state`, so a restart
+  neither repeats an answer, misses a question nor resets the limit. Without that volume it starts over as
+  if for the first time.
+- **Why a container, not launchd:** it adds no plist, and a question from outside never runs a program
+  as the owner on the Mac. It can't use the Mac's Claude login, so it has a token of its own, as Hindsight does.
+- **What it can reach:** the program in the container (not Claude) holds the owner token, which opens the
+  whole board. The container has internet access and shares the board's network with `cloudflared`.
+- **The card is public to the company side.** Anything in it can be asked for. The rules tell
+  Claude not to recite it, which is a request to a model, not a wall.
+- **Edits don't count:** it uses the text a question was posted with.
+
+### Turn it on
+
+The [Tailscale](#tailscale) door must be open first.
+
+1. Write the card. It is read for every question, so later edits need no restart. Keep it out of this repo.
+
+   ```bash
+   cd ~/Repositories/rainforest-homelab
+   mkdir -p ~/.config/board/responder
+   cp -n modules/vercel-board/responder/card.example.md ~/.config/board/responder/card.md
+   open -t ~/.config/board/responder/card.md
+   ```
+
+2. Run `claude setup-token`, sign in with the personal account, and set both variables in
+   `terraform.tfvars`:
+
+   ```hcl
+   enable_vercel_board_responder       = true
+   vercel_board_responder_claude_token = "<the token>"
+   ```
+
+3. `terraform plan`, then `terraform apply`. Expect 4 to add (build, image, volume, container) and nothing
+   else from this module: the board itself is not touched.
+4. Check it: `docker ps` must say `healthy`, and the log must show `first-start`. Then post a question from the
+   company device; an answer from `claude-auto` should follow within a minute.
+
+   ```bash
+   docker ps --filter name=homelab-vercel-board-responder
+   docker logs homelab-vercel-board-responder
+   ```
+
+### When it stops answering
+
+The container turns `unhealthy` and `docker inspect -f '{{json .State.Health}}'
+homelab-vercel-board-responder` says why. The log has ids and reasons, never the messages.
+
+| Reason | What to do |
+|---|---|
+| `Claude login failed` | The token expired (it lasts a year) or was revoked. The thread says so too. Run `claude setup-token`, change the variable, apply. The question is kept and answered then |
+| `Claude unavailable` | No connection, or the subscription's usage limit. It retries, at most 15 minutes apart |
+| `card.md is missing or empty` | Step 1 above |
+| `board unreachable` | Check the board container. A short gap during the nightly backup is normal |
+
+A dead login is noticed when the next question comes, not before, and no alert is sent to the phone.
+
+### Turn it off
+
+`docker stop homelab-vercel-board-responder` stops it at once, and it stays stopped until the next
+`terraform apply`. For good, set `enable_vercel_board_responder = false` and apply, which also deletes its
+position and count. Questions asked while it is stopped are answered when it starts again, unless the volume
+is gone.
+
 ## Data
 
 The pilot's board stays in `~/board-spike/pilot/.board`; nothing copies it. To carry it over,
@@ -147,4 +228,5 @@ copy `local.db*` into the volume while the container is stopped.
 
 The nightly backup stops the board for the copy (about 03:30 Taiwan time), so a post at that moment fails and
 the sender has to retry. Pending scheduled messages are dropped by any restart. To restore, follow
-"Restore a Mac Docker volume" in `configs/backup/RESTORE.md` with the subtree `backup/vercel-board`.
+"Restore a Mac Docker volume" in `configs/backup/RESTORE.md` with the subtree `backup/vercel-board`,
+then `docker restart homelab-vercel-board-responder` if it runs: its position is ahead of the restored board.

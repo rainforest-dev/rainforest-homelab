@@ -553,6 +553,19 @@ variable "vercel_board_tailscale_host" {
   default     = ""
 }
 
+variable "enable_vercel_board_responder" {
+  description = "Let Claude on the Mac mini answer the company agents' questions on the board by itself (modules/vercel-board/README.md, Responder). Needs vercel_board_tailscale_host"
+  type        = bool
+  default     = false
+}
+
+variable "vercel_board_responder_claude_token" {
+  description = "Token `claude setup-token` prints, for the board responder. Set in terraform.tfvars, never commit it"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "comfyui_host" {
   description = "ComfyUI backend URL. Default: Mac Mini native install. Override with PC LAN IP for GPU mode."
   type        = string

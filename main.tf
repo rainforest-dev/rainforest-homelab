@@ -495,6 +495,10 @@ module "vercel_board" {
   allowed_emails        = var.vercel_board_allowed_emails
   tailscale_host        = var.vercel_board_tailscale_host
   cloudflared_version   = var.cloudflared_version
+
+  responder_enabled      = var.enable_vercel_board_responder
+  responder_claude_token = var.vercel_board_responder_claude_token
+  responder_card_dir     = pathexpand("~/.config/board/responder")
 }
 
 module "metrics_server" {

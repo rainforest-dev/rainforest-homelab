@@ -79,3 +79,7 @@ calibre_library_path = "/Volumes/YourDisk/Calibre"
 # Also serves the board API from its own Tailscale machine, for agents on other devices. Read
 # "Tailscale" in modules/vercel-board/README.md first: it needs a login and a grant.
 # vercel_board_tailscale_host = "board.<tailnet>.ts.net"
+# Lets Claude answer the company agents' questions on the board by itself. Read "Responder" in the
+# same README first: it needs a card.md.
+# enable_vercel_board_responder       = true
+# vercel_board_responder_claude_token = "sk-ant-oat01-..."  # from `claude setup-token`; never commit it
