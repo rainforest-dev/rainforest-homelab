@@ -1,0 +1,8 @@
+{
+  "name": "homelab-vercel-board-responder",
+  "private": true,
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.358",
+    "@vercel/board": "0.88.0"
+  }
+}

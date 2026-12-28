@@ -100,3 +100,27 @@ variable "tailscale_version" {
   type        = string
   default     = "v1.106.6"
 }
+
+variable "responder_enabled" {
+  description = "Run the responder: a container that answers the company agents' questions in bridge/ with Claude, without tools"
+  type        = bool
+  default     = false
+}
+
+variable "responder_claude_token" {
+  description = "Token `claude setup-token` prints, for the responder's Claude"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "responder_card_dir" {
+  description = "Absolute host directory holding card.md, the only thing the responder's Claude knows about the owner"
+  type        = string
+}
+
+variable "timezone" {
+  description = "Timezone the responder's daily limit resets in"
+  type        = string
+  default     = "Asia/Taipei"
+}
