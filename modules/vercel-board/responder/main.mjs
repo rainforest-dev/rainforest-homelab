@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { createResponder, PROFILE, readClaude } from './responder.mjs'
+import { createResponder, PROFILE, readClaude, readVb } from './responder.mjs'
 
 const STATE = '/state/state.json'
 const HEALTH = '/tmp/health.json'
@@ -35,43 +35,44 @@ net
 
 const run = (file, args, { input = '', ...options }) =>
   new Promise((resolve) => {
-    const child = execFile(file, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, killSignal: 'SIGKILL', ...options }, (error, stdout) =>
-      resolve({ ok: !error, stdout }),
+    const child = execFile(file, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, killSignal: 'SIGKILL', ...options }, (error, stdout, stderr) =>
+      resolve({ ok: !error, stdout, stderr }),
     )
     child.stdin.on('error', () => {})
     child.stdin.end(input)
   })
 
-const vb = async (args, input) => {
-  const { ok, stdout } = await run('node_modules/.bin/vb', [...args, '--as', PROFILE, '--json'], {
-    input,
-    timeout: 90_000,
-    env: { PATH, HOME, BOARD_URL },
-  })
-  let out = {}
-  try {
-    out = JSON.parse(stdout.trim().split('\n')[0])
-  } catch {}
-  return { ok, out, status: out.data?.error?.status ?? null }
-}
-const unreachable = ({ out }) => ({ unreachable: true, detail: out.reason ?? 'no answer from vb' })
+const vb = async (args, input) =>
+  readVb(
+    await run('node_modules/.bin/vb', [...args, '--as', PROFILE, '--json'], {
+      input,
+      timeout: 90_000,
+      env: { PATH, HOME, BOARD_URL },
+    }),
+  )
+const unreachable = ({ reason }) => ({ unreachable: true, detail: reason })
 
 const board = {
   latest: async () => {
     const result = await vb(['read', 'bridge/', '-n', '1'])
     if (result.ok && result.out.cursor) return { cursor: result.out.cursor }
-    return result.out.reason === 'channel_not_found' ? { cursor: '0' } : unreachable(result)
+    return result.reason === 'channel_not_found' ? { cursor: '0' } : unreachable(result)
   },
   next: async (cursor) => {
     const result = await vb(['wait', 'bridge/', '--label', 'kind=question', '--after', cursor, '--timeout', '60s'])
     if (result.ok && result.out.event) return { event: result.out.event }
-    return result.out.reason === 'timeout' ? {} : unreachable(result)
+    return result.reason === 'timeout' ? {} : unreachable(result)
+  },
+  replies: async (id) => {
+    const result = await vb(['read', id])
+    if (result.ok && result.out.replies) return { replies: result.out.replies }
+    return result.reason === 'message_not_found' ? { replies: [] } : unreachable(result)
   },
   reply: async (id, text, kind, key) => {
     const result = await vb(['reply', id, '-', '--label', `kind=${kind}`, '--idempotency-key', key], text)
     if (result.ok) return {}
     // Only a missing message is final. A 401 or 403 comes and goes with the owner token.
-    return result.status === 404 && result.out.reason === 'message_not_found' ? { refused: true, detail: result.out.reason } : unreachable(result)
+    return result.reason === 'message_not_found' ? { refused: true, detail: result.reason } : unreachable(result)
   },
 }
 

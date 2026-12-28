@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clean, createResponder, NEEDS_HUMAN, NOTICES, PER_DAY, readClaude, skipReason, TURNS } from '../responder.mjs'
+import { clean, createResponder, NEEDS_HUMAN, NOTICES, PER_DAY, readClaude, readVb, skipReason, TURNS } from '../responder.mjs'
 
 const COMPANY_LOGIN = 'tailscale:user:someone@example.com'
 const question = (id, { text = `question ${id}`, thread = `t${id}`, principal = COMPANY_LOGIN, profile = 'claude-company', labels = { kind: 'question' }, ...message } = {}) => ({
@@ -12,12 +12,13 @@ const question = (id, { text = `question ${id}`, thread = `t${id}`, principal = 
 
 // A board, a disk and a clock in memory. `ask` answers from a list, then with "answer".
 const world = ({ events = [], answers = [], state = null, card = 'card' } = {}) => {
-  const w = { events, answers, disk: state && JSON.stringify(state), card, day: 'd1', posts: [], asked: [], slept: 0, health: null, logs: [], down: 0, latest: null }
+  const w = { events, answers, disk: state && JSON.stringify(state), card, day: 'd1', posts: [], asked: [], slept: 0, health: null, logs: [], replies: [], down: 0, latest: null }
   w.boot = () =>
     createResponder({
       board: {
         latest: async () => ({ cursor: w.latest ?? w.events.at(-1)?.cursor ?? '0' }),
         next: async (after) => (w.down-- > 0 ? { unreachable: true } : { event: w.events.find((e) => Number(e.cursor) > Number(after)) }),
+        replies: async () => ({ replies: w.replies }),
         reply: async (id, text, kind, key) => {
           if (w.crashOnReply) throw new Error('crash')
           if (!w.posts.some((post) => post.key === key)) w.posts.push({ id, text, kind, key })
@@ -119,6 +120,50 @@ test('only questions from the company side get an answer', () => {
   assert.equal(why({ text: 'x'.repeat(1001) }), 'filter')
 })
 
+test('it leaves questions between the personal agents alone', async () => {
+  const w = world({ state: from(0), events: [question(1, { principal: 'local:user:owner', profile: 'agy-personal' }), question(2)] })
+  await w.run(2)
+  assert.deepEqual(answered(w), ['2'])
+  assert.equal(w.asked.length, 1)
+})
+
+test('a question from while it was away is answered once, whatever followed in its thread', async () => {
+  const thread = 'same'
+  const w = world({
+    state: from(0),
+    events: [
+      question(1, { thread }),
+      question(2, { thread, labels: { kind: 'status' } }),
+      question(3, { thread, principal: 'local:user:owner', profile: 'agy-personal', labels: {} }),
+      question(4, { thread }),
+    ],
+  })
+  await w.run(5)
+  await w.run(2)
+  assert.deepEqual(answered(w), ['1', '4'])
+  assert.equal(w.asked.length, 2)
+})
+
+test('a question someone answered by hand is not answered again, also while it was waiting', async () => {
+  const byHand = (more) => ({ by: { principal: 'local:user:owner', profile: 'claude-personal' }, labels: { kind: 'answer' }, deleted: false, re: '1', replyTo: null, ...more })
+  const w = world({ state: from(0), events: [question(1), question(2)] })
+  w.replies = [byHand()]
+  await w.run(2)
+  assert.deepEqual(answered(w), ['2'])
+
+  const waiting = world({ state: from(0), events: [question(1)], answers: [{ failed: 'login' }] })
+  waiting.onSleep = () => (waiting.replies = [byHand()])
+  await waiting.run(1)
+  assert.deepEqual(answered(waiting), [])
+
+  for (const other of [{ replyTo: '9' }, { labels: {} }, { deleted: true }, { by: { principal: COMPANY_LOGIN, profile: 'codex-company' } }]) {
+    const still = world({ state: from(0), events: [question(1)] })
+    still.replies = [byHand(other)]
+    await still.run(1)
+    assert.deepEqual(answered(still), ['1'])
+  }
+})
+
 test('the filter stops code blocks and keys, not ordinary words', () => {
   for (const bad of ['', ' ', '```\nx\n```', 'ghp_abc', 'github_pat_abc', `sk-ant-${'a'.repeat(20)}`, 'tskey-auth-x', 'x'.repeat(1001)]) assert.equal(clean(bad), false, bad)
   for (const good of ['x'.repeat(1000), 'a risk-assessment-framework-for-teams', '用 `git rebase`']) assert.equal(clean(good), true, good)
@@ -187,4 +232,12 @@ test('Claude results are told apart', () => {
   assert.equal(result({ api_error_status: 400 }), 'question')
   assert.equal(result({ terminal_reason: 'max_turns' }), 'question')
   assert.equal(readClaude('').failed, 'question')
+})
+
+test('an idle minute is not an outage: vb prints its errors on stderr', () => {
+  const failed = (stderr) => readVb({ ok: false, stdout: '', stderr }).reason
+  assert.equal(failed('{"status":"error","reason":"timeout","message":"Nothing matched within 60s."}\n'), 'timeout')
+  assert.equal(failed('{"status":"error","reason":"network_error"}'), 'network_error')
+  assert.equal(failed(''), 'no answer from vb')
+  assert.equal(readVb({ ok: true, stdout: '{"event":{"cursor":"3"}}\n', stderr: '' }).out.event.cursor, '3')
 })

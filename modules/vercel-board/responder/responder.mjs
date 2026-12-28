@@ -36,6 +36,14 @@ export const skipReason = ({ type, payload, message }, turns) => {
   return null
 }
 
+// Whether someone on the personal side already answered this very message. Its own answers don't count
+// here: the saved position and the idempotency key take care of those.
+export const answeredByHand = (id, replies) =>
+  replies.some(
+    ({ by, labels, deleted, replyTo, re }) =>
+      !deleted && labels.kind === 'answer' && by.principal.startsWith('local:') && by.profile !== PROFILE && (replyTo ?? re) === id,
+  )
+
 export const systemPrompt = (card) => `你替卡片的主人，在 board 上回答主人公司端 agent 的提問。你沒有工具，也不能做事。
 
 規則：
@@ -68,6 +76,15 @@ export const readClaude = (stdout) => {
   if (status === 401 || status === 403 || out.api_error === 'no_credential') return { failed: 'login', detail }
   if (status !== null && status < 500 && status !== 408 && status !== 429) return { failed: 'question', detail }
   return { failed: 'claude', detail }
+}
+
+// `vb --json` prints a result on stdout and an error on stderr. "Nothing new yet" is an error too.
+export const readVb = ({ ok, stdout, stderr }) => {
+  let out = {}
+  try {
+    out = JSON.parse((ok ? stdout : stderr).trim().split('\n').at(-1))
+  } catch {}
+  return { ok, out, reason: out.reason ?? 'no answer from vb' }
 }
 
 export const createResponder = (deps) => {
@@ -134,6 +151,8 @@ export const createResponder = (deps) => {
       await reply(id, NOTICES[why], 'status', `${why}-${id}`)
     }
     for (let held = 0; ; ) {
+      const { replies } = await reachBoard(() => board.replies(id))
+      if (answeredByHand(id, replies)) return null
       if (count() >= PER_DAY) {
         await notice('limit')
         await pause(TICK, null)
@@ -181,6 +200,11 @@ export const createResponder = (deps) => {
       return
     }
     const text = await compose(event)
+    if (text === null) {
+      update({ cursor: event.cursor, attempts: 0 })
+      log({ event: 'skipped', why: 'answered', id: event.message.id })
+      return
+    }
     update({ pending: { id: event.message.id, thread: event.payload.thread, cursor: event.cursor, text } })
     await deliver()
   }
